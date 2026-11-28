@@ -1,0 +1,17 @@
+# 驗證紀錄
+
+2026-11-28 的更名前 beta.16 工作區在 Obsidian 1.15.1（macOS）使用獨立合成 Vault 驗證。結果僅對應當時實作，不代表後續修改已重驗。
+
+| 入口 | 結果 |
+| --- | --- |
+| `npm run typecheck`、`npm run build` | 通過 |
+| `npm test` | 76 項通過，含來源範圍、設定並行儲存及舊資料相容 |
+| `npm run test:ui` | 11 項通過，含桌面和窄欄瀏覽器預覽 |
+| `node scripts/verify-obsidian-package.mjs --from-build` | 14 項通過，含肖像異動、側欄換邊、儲存失敗回復及局部圖保留 |
+| `node scripts/verify-native-preview.mjs` | 13 項通過，為 Chromium 宿主模擬，非原生驗收 |
+
+重跑方式見 [開發工作流程](AI_WORKFLOW.md)。腳本會將合成 Vault 結果、記錄與截圖輸出至該次暫存目錄。LoreMargin 改名後的桌面安裝與舊設定移轉尚未重驗。真機行動端、Excalidraw 實際定位及同步未驗。
+
+## LoreMargin 1.0.0 封裝
+
+`npm run package` 已產生插件及合成示範 Vault 的 ZIP。兩個壓縮檔通過 CRC 檢查。插件包的 13 個項目與發布名單一致，含 MIT 授權、雙語 README、內嵌教學的程式及模板。此結果只涵蓋封裝，不等同重新執行桌面或功能驗收。

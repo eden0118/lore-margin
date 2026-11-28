@@ -1,0 +1,14 @@
+node_modules/
+main.js
+main.js.map
+dist/
+.obsidian-dev-profile/
+playwright-report/
+test-results/
+.DS_Store
+*.log
+
+# Local Vaults, author data and retired prototype artifacts
+/test-vault/
+/local-data/
+/wireframe/

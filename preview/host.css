@@ -1,0 +1,66 @@
+:root {
+  color-scheme: light;
+  --background-primary: #fff;
+  --background-secondary: #f7f7fa;
+  --background-modifier-border: #e6e5eb;
+  --background-modifier-hover: #edecf2;
+  --background-modifier-active-hover: #efecf8;
+  --text-normal: #2a2833;
+  --text-muted: #73707f;
+  --interactive-accent: #6652a4;
+  --text-on-accent: #fff;
+  --text-accent: #6652a4;
+  --font-interface: -apple-system, BlinkMacSystemFont, 'PingFang TC', sans-serif;
+  --font-text: 'Songti TC', 'Noto Serif TC', Georgia, serif;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --background-primary: #202027;
+  --background-secondary: #19191f;
+  --background-modifier-border: #36343f;
+  --background-modifier-hover: #33313c;
+  --background-modifier-active-hover: #383047;
+  --text-normal: #e5e1eb;
+  --text-muted: #aba4b7;
+  --interactive-accent: #a394ce;
+  --text-on-accent: #21192f;
+  --text-accent: #b2a2e0;
+  --background-modifier-error: #47292f;
+  --text-error: #f0a4ae;
+}
+html, body { margin: 0; padding: 0; block-size: 100%; background: var(--background-secondary); color: var(--text-normal); }
+body { font-family: var(--font-interface); }
+.preview-host { display: flex; flex-direction: column; block-size: 100dvh; }
+.preview-chrome { display: flex; align-items: center; gap: 14px; padding: 12px 22px; border-block-end: 1px solid var(--background-modifier-border); background: var(--background-secondary); font-size: 12px; }
+.preview-title { font-weight: 650; }
+.preview-subtitle { color: var(--text-muted); }
+.preview-chrome button { margin-inline-start: auto; background: transparent; color: var(--text-muted); border: 1px solid var(--background-modifier-border); border-radius: 5px; padding: 7px 10px; cursor: pointer; font: inherit; min-block-size: 34px; }
+.preview-chrome button:focus-visible { outline: 2px solid var(--interactive-accent); }
+#app { flex: 1; min-block-size: 0; }
+dialog { max-inline-size: min(460px, calc(100vw - 48px)); inline-size: 100%; border: 1px solid var(--background-modifier-border); border-radius: 10px; padding: 28px; color: var(--text-normal); background: var(--background-primary); box-sizing: border-box; }
+dialog::backdrop { background: #0006; }
+dialog h2 { font-size: 19px; margin: 0 0 18px; }
+dialog label { display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+dialog input, dialog textarea { padding: 12px; min-block-size: 44px; font: inherit; color: inherit; background: var(--background-secondary); border: 1px solid var(--background-modifier-border); border-radius: 5px; }
+dialog textarea { min-block-size: 320px; resize: vertical; line-height: 1.7; }
+.story-preview-shell { display: grid; grid-template-columns: 270px minmax(0, 1fr) 355px; block-size: 100%; min-block-size: 0; }
+.story-preview-shell > * { min-inline-size: 0; min-block-size: 0; }
+.story-preview-nav { border-inline-end: 1px solid var(--background-modifier-border); }
+.story-preview-side { border-inline-start: 1px solid var(--background-modifier-border); }
+.story-preview-editor { overflow: auto; background: var(--background-primary); }
+.story-preview-file { padding: 16px 24px; font-size: 12px; color: var(--text-muted); border-block-end: 1px solid var(--background-modifier-border); }
+.story-preview-prose { max-inline-size: 740px; margin-inline: auto; padding: 50px 45px; font-family: var(--font-text); line-height: 2; font-size: 18px; }
+.story-preview-prose h1 { font-size: 29px; margin-block: 0 35px; }
+.story-preview-prose p { margin-block: 0 1.3em; }
+@media (max-width: 1000px) {
+  .story-preview-shell { grid-template-columns: minmax(0, 1fr) 330px; }
+  .story-preview-nav { display: none; }
+}
+@media (max-width: 620px) {
+  .story-preview-shell { grid-template-columns: minmax(0, 1fr); }
+  .story-preview-editor { display: none; }
+  .story-preview-side { border: 0; }
+}
+dialog .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-block-start: 22px; }
+dialog button { min-block-size: 40px; padding: 9px 18px; font: inherit; color: inherit; border: 1px solid var(--background-modifier-border); border-radius: 5px; background: var(--background-secondary); cursor: pointer; }
+dialog button[type='submit'] { background: var(--interactive-accent); color: var(--text-on-accent); }

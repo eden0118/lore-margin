@@ -1,0 +1,9 @@
+{
+  "id": "lore-margin",
+  "name": "LoreMargin",
+  "version": "1.0.0",
+  "minAppVersion": "1.14.4",
+  "description": "以原生 YAML 筆記管理小說章節、事件編排、角色與世界觀對照。",
+  "author": "Eden",
+  "isDesktopOnly": false
+}

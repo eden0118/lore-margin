@@ -1,0 +1,31 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {zipAssets} from './zip-assets.mjs';
+import {NATIVE_DEMO_FILES} from './native-fixture.mjs';
+const manifest=JSON.parse(await fs.readFile('manifest.json','utf8'));
+const pluginDir=path.join('dist',manifest.id);
+const sampleName=manifest.id+'-demo-vault';
+const sample=path.join('dist',sampleName);
+const archive=manifest.id+'-'+manifest.version+'.zip';
+const demoArchive=sampleName+'.zip';
+await fs.mkdir(pluginDir,{recursive:true});
+const assets=['main.js','styles.css','manifest.json','LICENSE'];
+const templates=['Chapter.md','Character.md','Family.md','Faction.md','Country.md','Territory.md','Organization.md','Unit.md'];
+for(const file of assets)await fs.copyFile(file,path.join(pluginDir,file));
+const readme=await fs.readFile('README.md','utf8');
+await fs.writeFile(path.join(pluginDir,'README.md'),readme);
+await fs.mkdir(path.join(pluginDir,'templates'),{recursive:true});
+for(const file of templates)await fs.copyFile('templates/'+file,path.join(pluginDir,'templates',file));
+// Explicit allowlist: never include local plugin data, private fixture, or test vault.
+const stage=await fs.mkdtemp('dist/.package-');
+await zipAssets([...assets,'README.md',...templates.map(file=>'templates/'+file)].map(file=>manifest.id+'/'+file),path.join(stage,archive));
+await fs.rm(sample,{recursive:true,force:true});await fs.mkdir(sample,{recursive:true});
+for(const[name,source]of Object.entries(NATIVE_DEMO_FILES)){const at=sample+'/'+name;await fs.mkdir(at.slice(0,at.lastIndexOf('/')),{recursive:true});await fs.writeFile(at,source);}
+await fs.writeFile(sample+'/README.md',readme);
+await fs.copyFile('LICENSE',sample+'/LICENSE');
+await fs.mkdir(sample+'/templates',{recursive:true});
+for(const file of templates)await fs.copyFile('templates/'+file,sample+'/templates/'+file);
+await zipAssets([...Object.keys(NATIVE_DEMO_FILES).map(name=>sampleName+'/'+name),...['LICENSE','README.md',...templates.map(file=>'templates/'+file)].map(file=>sampleName+'/'+file)],path.join(stage,demoArchive));
+for(const name of [archive,demoArchive])await fs.rename(path.join(stage,name),path.join('dist',name));
+await fs.rmdir(stage);
+console.log(`Plugin: ${archive}\nSynthetic notes: ${demoArchive}\nAssets: ${pluginDir}/`);
