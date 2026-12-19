@@ -25,6 +25,9 @@ const notes=['country','territory','family','organization','unit','polity'].map(
 const country=notes[0];country.title='測試王國';for(let i=0;i<125;i++)notes.push(parseNativeNote('Character/Person '+i+'.md','.',{'nd-type':'character','nd-countries':['[[Faction/country.md]]']}).note);
 const markup='<p>這是一段國家概況，直接閱讀筆記內容，不必先越過成員清單。</p><h2>文化與制度</h2><p>段落保留清楚間距與閱讀行距。</p><h3>婚姻年齡規範</h3><table><thead><tr><th>類別</th><th>女性 (Omega/Beta/Alpha)</th><th>男性 (Alpha/Beta)</th><th>說明</th></tr></thead><tbody><tr><td>訂婚年齡</td><td>13 歲開始</td><td>15 歲開始</td><td>雙方家族簽署婚約文書，並保留足夠的協商與準備時間。</td></tr><tr><td>適婚年齡</td><td>17–22 歲</td><td>20–26 歲</td><td>依照各地文化與雙方安排舉行正式儀式。</td></tr></tbody></table><h3>禮儀與稱謂</h3><ul><li>公開場合遵循共同禮儀。</li><li>私人稱呼保留個人習慣。</li></ul><p><a class="internal-link" data-href="Faction/family.md">查看家族設定</a></p>';
 const service={book:'.',singleVault:true,writing:false,prefs:{},index:{bookRevision:1,data:{notes},label:path=>notes.find(note=>note.path===path)?.title??path.split('/').at(-1).slice(0,-3)},disconnectGraph(){},resolveRelation(value){return {path:value.slice(2,-2).split('|')[0]};},reference(value){const p=value.replace(/^\\[\\[|\\]\\]$/g,'').split('|')[0];const note=notes.find(n=>n.path===p);return note?{file:{path:p,basename:note.title,extension:'md'},subpath:''}:{error:'missing'};},preview:async(p,target)=>{target.innerHTML=markup;},open:async()=>{window.centralOpens++;},createDialog(){},configure(){},setWriting:async()=>{},configureCharacterLayout(){}};
+service.index.threads={folder:'Foreshadowing',acquire:()=>()=>{},get list(){return {rows:Array.from(this.rows.values()),names:new Map(Array.from(this.rows.keys(),path=>[path,path.slice(14,-3)]))};},rows:new Map(Array.from({length:62},(_,i)=>{
+ const path='Foreshadowing/Bell '+i+'.md';return [path,{path,state:i===61?'closed':'partial',done:i===61?2:1,total:2}];
+}))};
 window.centralOpens=0;window.graphCenters=[];service.openRelationshipGraph=async path=>{window.graphCenters.push(path);};const app={workspace:{getActiveFile:()=>({path:'Chapter/manuscript.md'})}};const view=new NativeContextView({app},service,{});document.querySelector('#mount').append(view.containerEl);view.mode='world';view.selected=country.path;
 window.demo={view,notes,setLanguage,draw(){view.refresh();},select(kind){view.mode='world';view.worldCategory='';view.selected='Faction/'+kind+'.md';view.refresh();},async clear(){view.selected='';view.refresh();},close(){view.onClose();view.containerEl.remove();}};setLanguage('en','en');view.refresh();window.demo.select('country');
 `;
@@ -51,6 +54,20 @@ try{
  const wrap=page.locator('.nd-native-table-scroll');assert.equal(await wrap.getAttribute('tabindex'),'0');await page.keyboard.press('Tab');await wrap.focus();assert.equal(await wrap.evaluate(e=>e.matches(':focus-visible')),true);await page.keyboard.press('ArrowRight');await page.waitForTimeout(150);assert(await wrap.evaluate(e=>e.scrollLeft>0));assert(await page.locator('thead th').nth(1).evaluate(e=>e.clientWidth>=96));pass('overflowing semantic table scrolls by keyboard without crushing header words');
  await page.evaluate(()=>{demo.setLanguage('zh-TW','zh-TW');demo.draw();});await page.locator('.nd-native-preview table').waitFor();assert((await picker.getAttribute('aria-label')).includes('側欄查看對象'));assert((await wrap.getAttribute('aria-label')).includes('表格'));await page.locator('#mount').screenshot({path:path.join(evidence,'zh-320.png')});pass('picker and scroll-region names localize to Chinese');
  await page.evaluate(()=>{demo.notes[0].title='很長的中文筆記名稱 A long English reference note name '.repeat(5);demo.select('country');});await page.locator('.nd-native-preview table').waitFor();assert(await picker.evaluate(e=>e.scrollWidth<=e.clientWidth+1));pass('long mixed-language note values wrap inside the narrow picker');
+ await page.locator('[data-tool="foreshadowing"]').click();
+ const threads=page.locator('[data-thread]');
+ assert.equal(await threads.count(),60);
+ await page.getByRole('button',{name:'下一頁',exact:true}).click();
+ assert.equal(await threads.count(),1);
+ const search=page.locator('.nd-thread-search');
+ await search.fill('bell 61');assert.equal(await threads.count(),0);
+ await page.getByRole('button',{name:'顯示全部',exact:true}).click();
+ assert.equal(await threads.count(),1);assert.match(await threads.first().innerText(),/2\/2/);
+ await page.evaluate(()=>{demo.setLanguage('en','en');demo.draw();});
+ assert.equal(await search.inputValue(),'bell 61');
+ assert.equal(await search.getAttribute('aria-label'),'Search plot threads');
+ pass('X010 limits rows, searches beyond the page and keeps resolved threads available');
+ await page.locator('[data-tool="world"]').click();
  await page.evaluate(()=>demo.clear());assert.equal(await picker.getAttribute('data-selected'),'false');assert.equal(await page.evaluate(()=>activeObservers),0);await page.evaluate(()=>demo.select('family'));await page.locator('.nd-native-preview table').waitFor();assert.equal(await page.evaluate(()=>activeObservers),1);await page.evaluate(()=>demo.close());assert.equal(await page.evaluate(()=>activeObservers),0);pass('preview observers stop on redraw and closing the view');
  assert.deepEqual(errors,[]);await fs.writeFile(path.join(evidence,'result.json'),JSON.stringify({status:'passed',checks,browserErrors:errors,nativeObsidianTested:false},null,2));console.log('Evidence '+evidence);
 }finally{await browser.close();}

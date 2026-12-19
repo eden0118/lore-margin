@@ -18,7 +18,12 @@ const executable=process.env.OBSIDIAN_EXECUTABLE || '/Applications/Obsidian.app/
 const passed=[],failed=[],errors=[],extra={};
 let browser,page,host,exit,log;
 
+const threadPath='Foreshadowing/Second bell.md';
+const threadBody='## 已提及內容\n\n- [[Chapter/001_碼頭來信|Letter]] Heard a bell.\n- [[Missing Chapter]] Second sound.\n\n## 預計發展\n\n- [x] First clue\n- [ ] Reveal the source\n\n```md\n- [ ] Example only\n```\n';
 const fixtures={
+ [threadPath]:threadBody,
+ 'Foreshadowing/Empty plan.md':'## Mentions\n\n## Planned developments\n',
+ 'Foreshadowing/Custom task.md':'## Mentions\n\n## Planned developments\n- [-] Custom\n',
  'Character/Fixture Captain.md':'---\nnd-type: character\nnd-image: "[[Attachments/fixture-portrait.png]]"\nnd-families: ["[[Fixture House]]"]\nnd-units: ["[[Fixture Watch]]"]\n---\n\n## Captain profile\n',
  'Character/Missing Portrait.md':'---\nnd-type: character\nnd-image: "[[Attachments/does-not-exist.png]]"\n---\n\n## Missing image biography\n',
  'Character/No Portrait.md':'---\nnd-type: character\n---\n\n## No image biography\n',
@@ -182,6 +187,72 @@ try{
   await evaluate(()=>app.workspace.getLeavesOfType('novel-desk-native-context')[0].detach());
   await page.locator('.nd-ribbon-entry').click();await onSide('left');
   await right().getByRole('button',{name:'Move to right sidebar',exact:true}).click();await onSide('right');
+ });
+ await run('X010 reads native task metadata, links only existing chapters and tracks changes',async()=>{
+  await mode('foreshadowing');
+  const row=right().locator('[data-thread="'+threadPath+'"]');
+  await row.filter({hasText:'1/2'}).waitFor();
+  await right().locator('[data-thread]').filter({hasText:'Unplanned'}).waitFor();
+  await right().locator('[data-thread]').filter({hasText:'Needs review'}).waitFor();
+  await row.click();
+  const body=right().locator('.nd-thread-body');
+  await body.getByRole('button',{name:'Letter',exact:true}).waitFor();
+  assert.equal(await body.locator('button').count(),1);
+  assert.match(await body.innerText(),/Missing Chapter/);
+  assert.equal(await fs.readFile(path.join(vault,threadPath),'utf8'),threadBody);
+  await right().locator('.nd-thread-back').click();
+  const write=text=>evaluate(async({file,text})=>app.vault.modify(app.vault.getAbstractFileByPath(file),text),{file:threadPath,text});
+  await write(threadBody.replace('[ ] Reveal','[x] Reveal'));
+  await row.waitFor({state:'detached'});
+  await right().getByRole('button',{name:'Show all',exact:true}).click();
+  await row.filter({hasText:'2/2'}).waitFor();
+  await write(threadBody);
+  await row.filter({hasText:'1/2'}).waitFor();
+  await mode('characters');
+ });
+ await run('X010 creates a template note, detects nested plans, reopens and follows a move',async()=>{
+  const file='Foreshadowing/Beacon.md',renamed='Foreshadowing/Beacon renamed.md';
+  const template=await fs.readFile(path.join(project,fromBuild?'templates':'dist/lore-margin/templates','Foreshadowing.md'),'utf8');
+  const row=p=>right().locator('[data-thread="'+p+'"]');
+  const write=text=>evaluate(({file,text})=>app.vault.modify(app.vault.getAbstractFileByPath(file),text),{file,text});
+  await mode('foreshadowing');
+  await evaluate(async({file,template})=>{await app.vault.create(file,template);},{file,template});
+  await row(file).filter({hasText:'Unplanned'}).waitFor();
+  const history=template.replace('## 已提及內容','## 已提及內容\n- Chapter 01: A lantern\n- Chapter 07: Smoke');
+  const body=history+'\n- [ ] Reveal\n  - [ ] Discovery\n';
+  await write(body);await row(file).filter({hasText:'0/2'}).waitFor();
+  await write(body.replace('[ ] Reveal','[x] Reveal'));
+  await row(file).filter({hasText:'1/2'}).waitFor();
+  await mode('world');await mode('foreshadowing');
+  await row(file).filter({hasText:'1/2'}).click();
+  const preview=right().locator('.nd-thread-body');
+  await preview.waitFor();assert.match(await preview.innerText(),/Chapter 01[\s\S]*Chapter 07[\s\S]*Discovery/);
+  await right().locator('.nd-thread-back').click();
+  const move=(src,dest)=>evaluate(({src,dest})=>app.vault.rename(app.vault.getAbstractFileByPath(src),dest),{src,dest});
+  await move(file,renamed);await row(renamed).waitFor();assert.equal(await row(file).count(),0);
+  await move(renamed,'Outside.md');await row(renamed).waitFor({state:'detached'});
+  await move('Outside.md',file);await row(file).filter({hasText:'1/2'}).waitFor();
+  await mode('characters');
+ });
+ await run('X010 recovers from a preview read failure without rewriting the note',async()=>{
+  await mode('foreshadowing');
+  await evaluate(file=>{
+   const original=app.vault.cachedRead;
+   window.restoreThreadRead=()=>{app.vault.cachedRead=original;delete window.restoreThreadRead;};
+   app.vault.cachedRead=function(note,...args){
+    if(note.path===file)return Promise.reject(new Error('Fixture read failure'));
+    return original.call(this,note,...args);
+   };
+  },threadPath);
+  try{
+   await right().locator('[data-thread="'+threadPath+'"]').click();
+   await right().locator('.nd-native-preview').getByText(/Fixture read failure/).waitFor();
+  }finally{await evaluate(()=>window.restoreThreadRead());}
+  await right().locator('.nd-native-preview button').click();
+  await right().locator('.nd-thread-body').waitFor();
+  assert.equal(await fs.readFile(path.join(vault,threadPath),'utf8'),threadBody);
+  await right().locator('.nd-thread-back').click();
+  await mode('characters');
  });
  await run('Source configuration rejects out-of-vault folder and retains input',async()=>{
   await focusHost();
@@ -411,6 +482,35 @@ try{
   }finally{
    await evaluate(()=>{app.plugins.plugins['lore-margin'].repository.port.saveData=window.__saveData;delete window.__saveData;});
   }
+ });
+ await run('X010 ambiguous links stay inert and explicit paths open the intended chapter',async()=>{
+  const file='Foreshadowing/Two ports.md';
+  await evaluate(async file=>{
+   for(const dir of ['East','West']){
+    await app.vault.createFolder('Chapter/'+dir);
+    await app.vault.create('Chapter/'+dir+'/Port.md','Fixture '+dir);
+   }
+   await app.vault.create(file,'## Mentions\n- [[Port]]\n- [[Chapter/East/Port|East port]]\n## Planned developments\n- [ ] Reveal');
+  },file);
+  await page.waitForFunction(()=>['East','West'].every(dir=>app.plugins.plugins['lore-margin'].native.index.note('Chapter/'+dir+'/Port.md')?.kind==='chapter'));
+  await mode('foreshadowing');
+  await right().locator('[data-thread="'+file+'"]').click();
+  const body=right().locator('.nd-thread-body');
+  await body.getByRole('button',{name:'East port',exact:true}).waitFor();
+  assert.equal(await body.locator('button').count(),1);
+  assert.match(await body.innerText(),/\[\[Port\]\] \(Check chapter path\)/);
+  await body.getByRole('button',{name:'East port',exact:true}).click();
+  await page.waitForFunction(()=>app.workspace.getActiveFile()?.path==='Chapter/East/Port.md');
+ });
+ await run('X010 template notes stay readable and editable after fixture plugin unload',async()=>{
+  const updated=threadBody+'\nFixture edit after unload.\n';
+  await evaluate(async({file,updated})=>{
+   await app.plugins.disablePlugin('lore-margin');
+   if(app.plugins.plugins['lore-margin'])throw new Error('Plugin still loaded');
+   const note=app.vault.getAbstractFileByPath(file);
+   await app.vault.modify(note,updated);
+  },{file:threadPath,updated});
+  assert.equal(await fs.readFile(path.join(vault,threadPath),'utf8'),updated);
  });
  await run('Original demo chapter files unchanged and no renderer errors',async()=>{
   for(const [f,original] of initial)assert.equal(await fs.readFile(path.join(vault,'Chapter',f),'utf8'),original);

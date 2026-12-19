@@ -43,5 +43,6 @@ docs/specs/
 | X007 | 原生工作選單、獨立任務入口與開始使用指引 | [feature.md](X007-native-launcher/feature.md) | [task.md](X007-native-launcher/task.md) |
 | X008 | 原生自訂屬性、文字清單與 Heading 收合，移除持久化 id 要求 | [feature.md](X008-native-properties/feature.md) | [task.md](X008-native-properties/task.md) |
 | X009 | 單 Vault 的來源範圍與相容性 | [feature.md](X009-vault-properties-sidebar/feature.md) | [task.md](X009-vault-properties-sidebar/task.md) |
+| X010 | 伏筆與懸念的章節紀錄、預計發展與未收斂清單 | [feature.md](X010-foreshadowing/feature.md) | [task.md](X010-foreshadowing/task.md) |
 
 X001（早期原型）與 X006（一次性資料整理）已退役，ID 不重用。

@@ -1,3 +1,4 @@
+import {renderThreads,threadSelection} from './foreshadowing-view';
 import {characterLayout,categoryName,groupCharacterFields} from './character-layout';
 import {t, language, onLanguageChanged} from './i18n';
 import {Component, DropdownComponent, ColorComponent, Setting, ItemView, Menu, setIcon, MarkdownRenderer, Notice, type TAbstractFile, type ViewStateResult, type WorkspaceLeaf} from 'obsidian';
@@ -15,7 +16,7 @@ import GUIDE_ZH from './guides/zh-TW.md';
 import GUIDE_EN from './guides/en.md';
 export const NATIVE_NAV='novel-desk-native-chapters',NATIVE_CONTEXT='novel-desk-native-context',NATIVE_LIBRARY='novel-desk-native-library';
 export type LibraryMode='timeline'|'maps'|'guide';
-export type ReferenceMode='characters'|'world'|'events'|'relations';
+export type ReferenceMode='characters'|'world'|'events'|'foreshadowing'|'relations';
 const LABELS:Record<LibraryMode,string>={get timeline(){return t("事件編排");},get maps(){return t("地圖關聯");},get guide(){return t("使用教學");}};
 const PAGE_SIZE=60;
 export interface NativeActions {launcher():void; library(mode:LibraryMode):Promise<void>; context(mode?:ReferenceMode):Promise<void>;moveContext?(from:WorkspaceLeaf):Promise<void>}
@@ -188,6 +189,17 @@ export class NativeLibraryView extends NativeView {
 export class NativeContextView extends NativeView {
  private notePicker?:NativeNotePicker;private worldCategory='';private graphMode:'family'|'note'='family';private toolMenu?:Menu;private focusFrame?:number;private graphTimer?:number;private graphSource?:object;private graphWasConnected=false;
  private releaseContext?:()=>void;
+ private releaseThreads?:()=>void;
+ private threadState=threadSelection();
+ protected repaint():void{
+  const search=this.contentEl.querySelector<HTMLInputElement>('.nd-thread-search');
+  const focus=search&&search===search.ownerDocument.activeElement;
+  super.repaint();
+  if(focus&&!search.isConnected){
+   const next=this.contentEl.querySelector<HTMLInputElement>('.nd-thread-search');
+   next?.focus({preventScroll:true});next?.setSelectionRange(search.selectionStart,search.selectionEnd);
+  }
+ }
  private portrait?:{host:HTMLElement;note:NativeNote;link?:string;file?:string};private portraitFrame?:number;
  async onOpen():Promise<void>{
   this.releaseContext=this.service.attachContext();
@@ -201,13 +213,14 @@ export class NativeContextView extends NativeView {
   this.registerEvent(this.app.vault.on('rename',(file,oldPath)=>this.portraitChanged(file,oldPath)));
  }
  async onClose():Promise<void>{
+  this.releaseThreads?.();this.releaseThreads=undefined;
   this.notePicker?.close();if(this.graphTimer!==undefined)window.clearTimeout(this.graphTimer);this.releaseContext?.();this.releaseContext=undefined;this.portrait=undefined;
   if(this.portraitFrame!==undefined)window.cancelAnimationFrame(this.portraitFrame);
   this.toolMenu?.hide();if(this.focusFrame!==undefined)window.cancelAnimationFrame(this.focusFrame);await super.onClose();
  }
  private mode:ReferenceMode='characters';private selected='';private subpath='';private chapter='';private event='';private book='';private family='';private center='';private familyColor='#42a5a0';private bookRevision=-1;
  getViewType():string{return NATIVE_CONTEXT;}getDisplayText():string{return t("故事調閱");}getIcon():string{return LORE_MARGIN_ICON;}
- captureContext(){return {book:this.book,bookRevision:this.bookRevision,mode:this.mode,selected:this.selected,subpath:this.subpath,chapter:this.chapter,event:this.event,worldCategory:this.worldCategory,graphMode:this.graphMode,family:this.family,center:this.center,familyColor:this.familyColor,foldedPath:this.foldedPath,foldedHeadings:new Set(this.foldedHeadings)};}
+ captureContext(){return {threadState:{...this.threadState},book:this.book,bookRevision:this.bookRevision,mode:this.mode,selected:this.selected,subpath:this.subpath,chapter:this.chapter,event:this.event,worldCategory:this.worldCategory,graphMode:this.graphMode,family:this.family,center:this.center,familyColor:this.familyColor,foldedPath:this.foldedPath,foldedHeadings:new Set(this.foldedHeadings)};}
  restoreContext(state:ReturnType<NativeContextView['captureContext']>):void{
   if(state.book===this.service.book&&state.bookRevision===this.service.index.bookRevision){Object.assign(this,state);this.redraw();}
  }
@@ -217,7 +230,8 @@ export class NativeContextView extends NativeView {
  protected fileOpened(path:string|undefined):void{const note=this.service.index.data.notes.find(n=>n.path===path);if(note?.kind==='chapter'){this.chapter=path!;this.event='';this.selected='';this.subpath='';}else if(this.mode!=='relations'&&note&&(note.kind==='character'||note.kind==='world-setting')){this.mode=note.kind==='character'?'characters':'world';this.selected=note.path;this.subpath='';}}
  protected draw():void{
   this.portrait=undefined;
-  if(this.book!==this.service.book||this.bookRevision!==this.service.index.bookRevision){if(this.book&&this.book!==this.service.book){if(this.graphTimer!==undefined)window.clearTimeout(this.graphTimer);this.service.disconnectGraph();}this.book=this.service.book;this.bookRevision=this.service.index.bookRevision;this.chapter='';this.event='';this.selected='';this.subpath='';this.family='';this.center='';}
+  if(this.mode!=='foreshadowing'||!this.service.book){this.releaseThreads?.();this.releaseThreads=undefined;}
+  if(this.book!==this.service.book||this.bookRevision!==this.service.index.bookRevision){if(this.book&&this.book!==this.service.book){if(this.graphTimer!==undefined)window.clearTimeout(this.graphTimer);this.service.disconnectGraph();}this.threadState=threadSelection();this.book=this.service.book;this.bookRevision=this.service.index.bookRevision;this.chapter='';this.event='';this.selected='';this.subpath='';this.family='';this.center='';}
   if(this.service.graphConnected&&(this.center||this.family)&&this.graphSource!==this.service.index.data){this.graphSource=this.service.index.data;this.scheduleGraphUpdate();}
   const host=this.contentEl,active=this.app.workspace.getActiveFile()?.path;const chapter=this.service.index.data.notes.find(n=>n.path===active&&n.kind==='chapter');
   if(chapter&&chapter.path!==this.chapter){this.chapter=chapter.path;this.selected='';this.subpath='';this.event='';}
@@ -248,9 +262,16 @@ export class NativeContextView extends NativeView {
   const config=element('div','nd-native-actions');config.append(button(t('來源資料夾'),()=>this.service.configure()),button(t('重新整理'),()=>run(()=>this.service.book?this.service.index.select(this.service.book,this.service.sources):this.service.ensure())));
   const createChapter=button(t('新增章節'),()=>this.service.createDialog('chapter'));createChapter.disabled=!this.service.writing;config.append(createChapter);workOptions.append(config);host.append(workOptions);
   host.append(element('p','nd-native-muted',context?t("目前章節／事件：{0}", [context.title]):t("隨時調閱角色與世界觀；內容仍是原生筆記。")));
-  const tools=element('div','nd-native-context-tools');tools.setAttribute('role','group');tools.setAttribute('aria-label',t("故事調閱工具"));const modes=[['characters',t("角色")],['world',t("世界觀")],['events',t("事件")],['relations',t("關係")]] as const;
+  const tools=element('div','nd-native-context-tools');tools.setAttribute('role','group');tools.setAttribute('aria-label',t("故事調閱工具"));const modes=[['characters',t("角色")],['world',t("世界觀")],['events',t("事件")],['foreshadowing',t("伏筆")],['relations',t("關係")]] as const;
   for(const [value,label]of modes){const b=button(label,()=>{this.mode=value;this.selected='';this.subpath='';this.redraw();});b.setAttribute('aria-pressed',String(this.mode===value));b.dataset.tool=value;tools.append(b);}host.append(tools);
-  this.progress(host);if(!this.service.book)return;if(this.mode==='relations'){this.renderGraph(host);return;}
+  this.progress(host);if(!this.service.book)return;
+  if(this.mode==='foreshadowing'){
+   this.releaseThreads??=this.service.index.threads.acquire();
+   const token=this.token;
+   renderThreads(host,this.service,this.threadState,()=>this.redraw(),()=>token===this.token);
+   return;
+  }
+  if(this.mode==='relations'){this.renderGraph(host);return;}
   if(this.mode==='characters')host.append(button(t('屬性與分類'),()=>this.service.configureCharacterLayout(),'nd-native-configure-properties'));
   const kind=this.mode==='characters'?'character':this.mode==='world'?'world-setting':'event';const all=this.service.index.data.notes.filter(n=>matchesKind(n,kind,this.service.book,this.service.sources)&&!n.archived);const referenceContext=context&&kind!=='event'?contextReferences(context,kind):{values:[],legacy:false},refs=referenceContext.values;
   const options:{path:string;subpath:string;label:string}[]=[];for(const value of refs){const ref=this.service.reference(value,context!.path,kind);if(ref.file)options.push({path:ref.file.path,subpath:ref.subpath,label:t(referenceContext.legacy?'舊世界觀 · {0}{1}':this.mode==='world'&&context?.kind==='chapter'?'本章家族 · {0}{1}':'本段 · {0}{1}',[ref.label,''])});else host.append(element('p','nd-native-warning',ref.label+'：'+ref.error));}

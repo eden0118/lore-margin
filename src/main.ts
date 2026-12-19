@@ -64,10 +64,14 @@ export default class LoreMarginPlugin extends Plugin {
     this.registerView(NATIVE_LIBRARY, leaf => new NativeLibraryView(leaf, this.native, actions));
     this.registerEvent(this.app.metadataCache.on('changed', file => this.native.index.update(file.path)));
     this.registerEvent(this.app.metadataCache.on('resolved', () => this.native.index.resolvePending()));
+    this.registerEvent(this.app.vault.on('create',file=>{if(file instanceof TFolder)this.native.index.threads.folderCreated(file.path);}));
     this.registerEvent(this.app.vault.on('delete', file => this.native.index.remove(file.path,file instanceof TFolder)));
     this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {this.native.index.remove(oldPath,file instanceof TFolder);
       if(file instanceof TFile)this.native.index.update(file.path);
-      else if(file instanceof TFolder)Vault.recurseChildren(file,child=>{if(child instanceof TFile)this.native.index.update(child.path);});}));
+      else if(file instanceof TFolder){
+       this.native.index.threads.folderCreated(file.path);
+       Vault.recurseChildren(file,child=>{if(child instanceof TFile)this.native.index.update(child.path);else if(child instanceof TFolder)this.native.index.threads.folderCreated(child.path);});
+      }}));
     this.registerView(STORY_VIEW, leaf => new StoryView(leaf, this));
     this.registerView(CHAPTER_VIEW, leaf => new RetiredNavigationView(leaf,CHAPTER_VIEW));
     this.addSettingTab(new LanguageSettings(this));

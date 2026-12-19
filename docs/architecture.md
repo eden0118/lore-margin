@@ -21,3 +21,11 @@ LoreMargin 在 Obsidian 原生編輯器旁提供調閱與輔助工具。作者�
 - 事件編排由 `event-order.ts` 計算排序欄位的變更，`native-vault.ts` 透過 Obsidian 原生 Properties 寫入，並在結束時一次更新受影響的索引。資料仍以各事件筆記為準，沒有獨立的排序副本。
 
 欄位契約見 [插件教學](../src/guides/zh-TW.md)。長期決策見 [原生 Markdown](decisions/0001-native-markdown.md) 與 [單 Vault 範圍](decisions/0002-one-vault-one-novel.md)。
+
+## 伏筆索引（X010）
+
+伏筆筆記沿用 Vault 相對路徑與目前作品範圍。現有 `NativeIndexPort.metadata` 接收 Properties，無法單靠這些欄位判斷正文中的勾選進度。由 `native-vault.ts` 在首次調閱伏筆時讀取來源內的 Obsidian 標題與清單 metadata，交由 `foreshadowing.ts` 的純函式依 [X010 解析契約](specs/X010-foreshadowing/feature.md) 計算摘要。若宿主資料不足，顯示待確認，禁止退回全庫正文掃描。
+
+`native-index.ts` 持有共用的 `ThreadIndex`，每個來源檔案留一份路徑、狀態和計數摘要。排序後的清單與同名標籤在摘要異動時失效。分批處理初次載入，合併同一路徑的變更通知。改名、移入、移出與刪除同步更新受影響項。切換作品或來源時取消舊工作，丟棄遲到結果。最後一個伏筆視圖退出時停止背景處理並釋放伏筆摘要與訂閱。
+
+`native-views.ts` 透過 `foreshadowing-view.ts` 按頁呈現，僅為目前選取的筆記載入正文。首版由原生編輯器負責新建、修改與保存。插件不保存第二份正文或進度，不增加執行依賴。宿主解析的驗證範圍見 [X010 任務](specs/X010-foreshadowing/task.md)。

@@ -4,6 +4,7 @@
 
 | 範本 | 用途 |
 | --- | --- |
+| [`Foreshadowing.md`](../templates/Foreshadowing.md) | 以檔名記錄一條伏筆，分區記錄章節線索與發展計畫，不需 Properties。見[使用教學](../src/guides/zh-TW.md#伏筆與懸念)。 |
 | `Chapter.md` | 章節及正文。 |
 | `Character.md` | 人物概述、背景與選填肖像。 |
 | `Faction.md` | 不需套用特定分類的世界觀筆記。 |

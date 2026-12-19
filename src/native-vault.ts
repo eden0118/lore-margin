@@ -1,3 +1,4 @@
+import {FORESHADOWING,threadFolder} from './foreshadowing';
 import {CharacterLayoutEditor} from './character-layout-settings';
 import {type CharacterLayout} from './character-layout';
 import {NativeGraphSession,type GraphTarget} from './native-graph';
@@ -16,7 +17,22 @@ const ORDER='nd-composition-order';
 export class NativeVault {
  private graphSession?:NativeGraphSession;private contexts=0;
  readonly index:NativeIndex;private startup?:Promise<void>;private diagnosticSource?:object;private diagnosticCache:{path:string;message:string}[]=[];
- constructor(readonly app:App,readonly repo:NovelRepository){this.index=new NativeIndex({paths:()=>this.app.vault.getMarkdownFiles().map(f=>f.path),metadata:path=>{const f=this.app.vault.getAbstractFileByPath(path);return f instanceof TFile?(this.app.metadataCache.getFileCache(f)?.frontmatter??(this.app.metadataCache.getFileCache(f)?{}:null)):null;}},()=>{this.diagnosticSource=undefined;this.diagnosticCache=[];});}
+ constructor(readonly app:App,readonly repo:NovelRepository){this.index=new NativeIndex({paths:()=>this.app.vault.getMarkdownFiles().map(f=>f.path),metadata:path=>{const f=this.app.vault.getAbstractFileByPath(path);return f instanceof TFile?(this.app.metadataCache.getFileCache(f)?.frontmatter??(this.app.metadataCache.getFileCache(f)?{}:null)):null;}},()=>{this.diagnosticSource=undefined;this.diagnosticCache=[];},{
+   paths:folder=>{
+    const root=app.vault.getAbstractFileByPath(folder);
+    if(!(root instanceof TFolder))return null;
+    const files:string[]=[],stack=[root];
+    while(stack.length)for(const item of stack.pop()!.children){
+     if(item instanceof TFolder)stack.push(item);
+     else if(item instanceof TFile&&item.extension==='md')files.push(item.path);
+    }
+    return files;
+   },
+   cache:path=>{
+    const file=app.vault.getAbstractFileByPath(path);
+    return file instanceof TFile?app.metadataCache.getFileCache(file):null;
+   }
+  });}
  async load():Promise<void>{this.repo.data=loadDeskData(await this.repo.port.loadData());setLanguage(this.prefs.language??'auto',getLanguage());}
  async setLanguage(value:LanguagePreference):Promise<void>{await this.repo.patchNativePreferences({language:value});setLanguage(value,getLanguage());this.diagnosticSource=undefined;this.index.relocalize();}
  get prefs():NativePreferences{return this.repo.data.native??loadNativePreferences(null);}
@@ -179,7 +195,7 @@ export class NativeVault {
  }
  configure():void{
   const modal=new Modal(this.app);modal.setTitle(t("小說來源資料夾"));modal.contentEl.addClass('nd-native-source-modal');
-  const form=element('form'),book=this.book,values={root:this.root,chapter:this.sources.chapter,character:this.sources.character,world:this.sources.world,event:this.sources.event??'StoryLine'};
+  const form=element('form'),book=this.book,values={root:this.root,chapter:this.sources.chapter,character:this.sources.character,world:this.sources.world,event:this.sources.event??'StoryLine',foreshadowing:this.sources.foreshadowing??FORESHADOWING};
   if(!this.singleVault)new Setting(form).setName(t("作品庫")).setHeading();
   const input=(name:string,description:string,key:keyof typeof values,placeholder:string)=>{new Setting(form).setName(name).setDesc(description).addText(text=>{text.setValue(values[key]).setPlaceholder(placeholder);text.inputEl.setAttribute('aria-label',name);text.onChange(value=>{values[key]=value;});});};
   if(!this.singleVault)input(t("作品根目錄"),t("Vault 內的父資料夾；每個直接子資料夾代表一部作品。"),'root','Novel');
@@ -188,12 +204,14 @@ export class NativeVault {
   input(t("角色來源"),t("角色卡仍是普通 Markdown，可與世界觀共用既有設定資料夾。"),'character','Character');
   input(t("世界觀來源"),t("世界設定以原生資料夾與筆記整理，不另建立內容庫。"),'world','Faction');
   input(t("事件來源"),t("新建事件放在此資料夾，每件事是一篇筆記；舊事件不自動搬移。"),'event','StoryLine');
+  input(t("伏筆來源"),t("請選擇獨立資料夾，包含其中的子資料夾。"),'foreshadowing',FORESHADOWING);
   form.append(element('p','setting-item-description nd-native-source-note',t("不搬檔、不拆分角色，也不改既有 YAML。來源只套用目前作品；若更換作品根目錄，請先選擇新作品再設定來源。")));
   const error=element('p','nd-native-warning');error.setAttribute('role','alert');form.append(error);let save:ButtonComponent|undefined;
   new Setting(form).setClass('nd-native-source-actions').addButton(button=>{button.setButtonText(t("取消")).onClick(()=>modal.close());button.buttonEl.type='button';}).addButton(button=>{save=button;button.setButtonText(t("儲存")).setCta();button.buttonEl.type='submit';});
   form.addEventListener('submit',e=>{e.preventDefault();save?.setDisabled(true);void(async()=>{try{
    if(this.book!==book)throw new Error(t("目前作品已切換，請取消後重新設定。"));
-   const sources={chapter:sourceFolder(values.chapter),character:sourceFolder(values.character),world:sourceFolder(values.world),event:sourceFolder(values.event)},root=normalizedRoot(values.root);
+   const sources={chapter:sourceFolder(values.chapter),character:sourceFolder(values.character),world:sourceFolder(values.world),event:sourceFolder(values.event),foreshadowing:sourceFolder(values.foreshadowing)},root=normalizedRoot(values.root);
+   if(!threadFolder(book||'.',sources))throw new Error(t('伏筆資料夾不能與其他來源重疊。'));
    await this.repo.patchNativePreferences(book?{sources:{[book]:sources}}:{},this.singleVault?undefined:root);modal.close();
    if(this.books().includes(book))await this.index.select(book,sources);else{this.index.release();this.index.book='';await this.ensure();}this.index.notify();
   }catch(err){error.textContent=String(err);}finally{save?.setDisabled(false);}})();});modal.contentEl.append(form);modal.open();

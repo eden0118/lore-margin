@@ -317,3 +317,9 @@
 .nd-native .nd-native-table-scroll :is(th,td):last-child{@apply nd:[border-inline-end:0]}
 .nd-native .nd-native-table-scroll tbody tr:last-child td{@apply nd:[border-block-end:0]}
 .nd-native .nd-native-table-scroll tbody tr:hover{@apply nd:[background:var(--background-modifier-hover)]}
+
+.nd-native .nd-thread-body{white-space:pre-wrap;overflow-wrap:anywhere}
+.nd-native .nd-thread-body h4{margin:1em 0 0;color:var(--text-normal)}
+.nd-native .nd-thread-body .nd-native-link{display:inline;padding:0;max-inline-size:100%;vertical-align:baseline}
+.nd-native [data-thread] small{display:block;margin-block-start:3px;font-size:var(--font-ui-smaller);font-weight:normal}
+.nd-native .nd-native-tools:has([data-thread]){grid-template-columns:minmax(0,1fr)}

@@ -2,10 +2,10 @@ import {customProperties,type CustomProperty} from './native-properties';
 import {t, languagePreference, type LanguagePreference} from './i18n';
 /** Native Markdown metadata contract. No Vault, DOM or plugin persistence. */
 export type NoteKind = 'chapter' | 'character' | 'world-setting' | 'event';
-export interface SourceFolders {chapter: string; character: string; world: string; event?: string}
+export interface SourceFolders {chapter: string; character: string; world: string; event?: string; foreshadowing?:string}
 export type SidebarSide = 'left'|'right';
 export interface NativePreferences {book: string; writing: string[]; sources: Record<string, SourceFolders>; language?: LanguagePreference; scope?:'vault';characterLayout?:unknown;sidebarSide?:SidebarSide}
-export const DEFAULT_SOURCES: SourceFolders = {chapter: 'Chapter', character: 'Character', world: 'Faction', event: 'StoryLine'};
+export const DEFAULT_SOURCES: SourceFolders = {chapter: 'Chapter', character: 'Character', world: 'Faction', event: 'StoryLine', foreshadowing:'Foreshadowing'};
 export const RELATIONS = {get 'nd-before'(){return t("早於");}, get 'nd-after'(){return t("晚於");}, get 'nd-continues'(){return t("延續");}, get 'nd-causes'(){return t("導致");}, get 'nd-same-time'(){return t("同時");}, get 'nd-parallel'(){return t("並行");}} as const;
 export const CHARACTER_RELATIONS = {get 'nd-families'(){return t("家族");},get 'nd-countries'(){return t("國家");},get 'nd-territories'(){return t("領地");},get 'nd-organizations'(){return t("組織");},get 'nd-units'(){return t("隊伍");},get 'nd-serves'(){return t("服務對象");},get 'nd-spouses'(){return t("配偶");},get 'nd-parents'(){return t("父母");},get 'nd-siblings'(){return t("兄弟姊妹");}} as const;
 export const LINK_FIELDS = ['nd-characters', 'nd-world-notes', 'nd-regions', 'nd-related-notes', 'nd-map-links', ...Object.keys(RELATIONS), ...Object.keys(CHARACTER_RELATIONS)] as const;
@@ -96,7 +96,9 @@ export function loadNativePreferences(value:unknown):NativePreferences {
  const prefs:NativePreferences={book:'',writing:[],sources:{}};if(!value||typeof value!=='object')return {...prefs,scope:'vault'};
  const raw=value as Record<string,unknown>;if(Object.hasOwn(raw,'characterLayout'))prefs.characterLayout=raw.characterLayout;if(raw.scope==='vault')prefs.scope='vault';if(raw.language!==undefined)prefs.language=languagePreference(raw.language);if(typeof raw.book==='string')prefs.book=raw.book;if(Array.isArray(raw.writing))prefs.writing=raw.writing.filter((s):s is string=>typeof s==='string');
  if(raw.sidebarSide==='left'||raw.sidebarSide==='right')prefs.sidebarSide=raw.sidebarSide;
- if(raw.sources&&typeof raw.sources==='object')for(const [book,source]of Object.entries(raw.sources)){try{if(!source||typeof source!=='object')continue;const s=source as Record<string,unknown>;prefs.sources[book]={chapter:sourceFolder(String(s.chapter??'Chapter')),character:sourceFolder(String(s.character??'Character')),world:sourceFolder(String(s.world??'Faction')),...(s.event!==undefined?{event:sourceFolder(String(s.event))}:{})};}catch{/* Invalid preferences do not change notes. */}}return prefs;
+ if(raw.sources&&typeof raw.sources==='object')for(const [book,source]of Object.entries(raw.sources)){try{if(!source||typeof source!=='object')continue;const s=source as Record<string,unknown>;prefs.sources[book]={chapter:sourceFolder(String(s.chapter??'Chapter')),character:sourceFolder(String(s.character??'Character')),world:sourceFolder(String(s.world??'Faction')),...(s.event!==undefined?{event:sourceFolder(String(s.event))}:{})};
+ if(typeof s.foreshadowing==='string')prefs.sources[book]!.foreshadowing=sourceFolder(s.foreshadowing);
+ }catch{/* Invalid preferences do not change notes. */}}return prefs;
 }
 export function diagnoseReferences(notes:NativeNote[],resolve:(value:string,source:string,kind?:NoteKind|'map')=>{path?:string;error?:string}):{path:string;message:string}[]{
  const issues:{path:string;message:string}[]=[],byPath=new Map(notes.map(n=>[n.path,n])),events=new Map(notes.filter(n=>n.kind==='event').map(n=>[n.path,n])),edges=new Map<string,string[]>();

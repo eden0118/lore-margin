@@ -10,7 +10,7 @@ const archive=manifest.id+'-'+manifest.version+'.zip';
 const demoArchive=sampleName+'.zip';
 await fs.mkdir(pluginDir,{recursive:true});
 const assets=['main.js','styles.css','manifest.json','LICENSE'];
-const templates=['Chapter.md','Character.md','Family.md','Faction.md','Country.md','Territory.md','Organization.md','Unit.md'];
+const templates=['Chapter.md','Character.md','Family.md','Faction.md','Country.md','Territory.md','Organization.md','Unit.md','Foreshadowing.md'];
 for(const file of assets)await fs.copyFile(file,path.join(pluginDir,file));
 const readme=await fs.readFile('README.md','utf8');
 await fs.writeFile(path.join(pluginDir,'README.md'),readme);
