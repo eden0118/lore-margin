@@ -6,11 +6,13 @@ import {Component, MarkdownRenderer, Modal, Notice, Setting, TFile, TFolder, get
 import {loadDeskData, normalizedRoot, safeName, stripFrontmatter} from './model';
 import {NovelRepository} from './repository';
 import {NativeIndex} from './native-index';
-import {DEFAULT_SOURCES, scopedPath, diagnoseReferences, matchesKind, inside, linkText, referenceLabel, loadNativePreferences, sourceFolder, type NativePreferences, type NativeNote, type NoteKind, type SourceFolders} from './native-model';
+import {DEFAULT_SOURCES, scopedPath, diagnoseReferences, matchesKind, inside, linkText, referenceLabel, loadNativePreferences, parseNativeNote, sourceFolder, type NativePreferences, type NativeNote, type NoteKind, type SourceFolders} from './native-model';
 import {relationshipGraph, type RelationGraph} from './native-relations';
+import {planEventMove,saveEventOrder,type EventMove} from './event-order';
 import {button, element, field} from './workspace';
 export interface Reference {file?:TFile; subpath:string; error?:string; label:string}
 const PORTRAIT_FORMATS=new Set(['png','jpg','jpeg','webp','gif','avif']);
+const ORDER='nd-composition-order';
 export class NativeVault {
  private graphSession?:NativeGraphSession;private contexts=0;
  readonly index:NativeIndex;private startup?:Promise<void>;private diagnosticSource?:object;private diagnosticCache:{path:string;message:string}[]=[];
@@ -22,6 +24,68 @@ export class NativeVault {
  get singleVault():boolean{return this.prefs.scope==='vault';}
  get book():string{return this.index.book;}
  get writing():boolean{return this.prefs.writing.includes(this.book);}
+ orderingEvents=false;
+ get events():NativeNote[]{return this.index.data.notes.filter(note=>note.kind==='event'&&!note.archived);}
+ async moveEvent(move:EventMove,signal:AbortSignal):Promise<boolean>{
+  if(!this.writing||!this.index.ready||this.orderingEvents)return false;
+  const book=this.book,sources=this.index.sources,revision=this.index.bookRevision,changes=planEventMove(this.events,move);
+  if(!changes)throw new Error(t('無法分配有效的事件排序值。'));
+  if(!changes.length)return false;
+  const conflict=()=>new Error(t('事件或來源已變更，請重新整理後重試。'));
+  const files=new Map([...changes.map(change=>change.path),move.anchor].map(path=>{
+   const file=this.app.vault.getAbstractFileByPath(path);
+   if(!(file instanceof TFile))throw conflict();
+   return [path,file] as const;
+  }));
+  const anchor=files.get(move.anchor)!,anchorTime=anchor.stat.mtime,anchorIsWritten=changes.some(change=>change.path===move.anchor);
+  const stillActive=()=>!signal.aborted&&this.book===book&&this.index.sources===sources&&this.index.bookRevision===revision&&this.index.ready&&this.writing;
+  const activeFile=(path:string)=>{
+   const file=files.get(path)!;
+   if(this.app.vault.getAbstractFileByPath(path)!==file)throw conflict();
+   return file;
+  };
+  const snapshots=new Map<string,Record<string,unknown>>();
+  this.orderingEvents=true;
+  const publish=this.index.holdUpdates(new Set(changes.map(change=>change.path)));
+  this.index.notify();
+  try{
+   await saveEventOrder(changes,async change=>{
+    if(!stillActive()||activeFile(move.anchor)!==anchor||!anchorIsWritten&&anchor.stat.mtime!==anchorTime)throw conflict();
+    const file=activeFile(change.path);
+    let before:unknown;
+    let saved:Record<string,unknown>|undefined;
+    await this.app.fileManager.processFrontMatter(file,(fm:Record<string,unknown>)=>{
+     if(!stillActive()||activeFile(change.path)!==file)throw conflict();
+     const note=this.index.note(change.path);
+     // Verify the actual frontmatter, not a stale metadata snapshot.
+     const current=parseNativeNote(change.path,book,fm,sources).note;
+     if(!note||current?.kind!=='event'||current.archived||current.order!==change.previous)throw conflict();
+     before=fm[ORDER];fm[ORDER]=change.order;saved={...fm};
+    });
+    if(saved)snapshots.set(change.path,saved);
+    return before;
+   },async(change,before)=>{
+    snapshots.delete(change.path);
+    const file=activeFile(change.path);
+    let restored:Record<string,unknown>|undefined;
+    await this.app.fileManager.processFrontMatter(file,(fm:Record<string,unknown>)=>{
+     if(activeFile(change.path)!==file||fm[ORDER]!==change.order)throw conflict();
+     if(before===undefined)delete fm[ORDER];else fm[ORDER]=before;
+     restored={...fm};
+    });
+    if(restored)snapshots.set(change.path,restored);
+   },()=>{if(!stillActive())throw conflict();});
+   return true;
+  }catch(error){
+   if(error instanceof AggregateError)throw new Error(t('排序未完整保存，部分事件無法回復。請確認目前順序後再試。'));
+   if(signal.aborted)return false;
+   throw error;
+  }finally{
+   this.orderingEvents=false;
+   publish(snapshots);
+   this.index.notify();
+  }
+ }
  books():string[]{if(this.singleVault)return ['.'];const root=this.app.vault.getAbstractFileByPath(this.root);return root instanceof TFolder?root.children.filter((f):f is TFolder=>f instanceof TFolder&&!f.name.startsWith('.')).map(f=>f.path).sort((a,b)=>a.localeCompare(b,'zh-Hant',{numeric:true})):[];}
  get sources():SourceFolders{return this.prefs.sources[this.book]??DEFAULT_SOURCES;}
  async ensure():Promise<void>{if(this.startup)await this.startup;if(this.index.ready)return;const books=this.books(),active=this.app.workspace.getActiveFile()?.path;const book=books.find(b=>b===this.prefs.book)??books.find(b=>active&&inside(active,b))??books[0];if(!book)return;this.startup=this.index.select(book,this.prefs.sources[book]??DEFAULT_SOURCES).finally(()=>{this.startup=undefined;});await this.startup;}

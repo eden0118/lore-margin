@@ -25,7 +25,9 @@ const fixtures={
  'Faction/Family/Fixture House.md':'---\nnd-type: world-setting\nnd-setting-kind: family\n---\n\n## Fixture family\n',
  'Faction/Unit/Fixture Watch.md':'---\nnd-type: world-setting\nnd-setting-kind: unit\nnd-info: Fixture overview\nnd-leaders: ["[[Fixture Captain]]"]\nnd-countries: ["[[Fixture Polity]]"]\n---\n\n## Fixture duties\n\nA paragraph below a heading.\n\n- Distinct list item\n',
  'Faction/Country/Fixture Polity.md':'---\nnd-type: world-setting\nnd-setting-kind: polity\n---\n\n## Fixture polity\n',
- 'Faction/Country/Legacy Polity.md':'---\nnd-type: world-setting\nnd-setting-kind: country\n---\n\n## Legacy kind\n'
+ 'Faction/Country/Legacy Polity.md':'---\nnd-type: world-setting\nnd-setting-kind: country\n---\n\n## Legacy kind\n',
+ 'StoryLine/Reorder Fixture Alpha.md':'---\nnd-type: event\nnd-composition-order: 1000\nnd-year: 44\n---\n\nFixture alpha body.\n',
+ 'StoryLine/Reorder Fixture Beta.md':'---\nnd-type: event\nnd-composition-order: 1010\nnd-label: "Fixture subplot"\n---\n\nFixture beta body.\n'
 };
 async function prepare(){
  await fs.access(executable);
@@ -203,6 +205,161 @@ try{
   await evaluate(()=>app.plugins.plugins['lore-margin'].openLibrary('timeline'));
   await page.locator('.nd-native-event').first().waitFor();
   assert((await page.locator('.nd-native-event').count())>1);
+ });
+ await run('StoryLine drag and keyboard reorder save to fixture notes without changing dates or body',async()=>{
+  const docks=await evaluate(()=>{
+   const {leftSplit,rightSplit}=app.workspace;
+   const collapsed=[leftSplit.collapsed,rightSplit.collapsed];
+   leftSplit.collapse();rightSplit.collapse();return collapsed;
+  });
+  try{
+  const library=page.locator('[data-type="novel-desk-native-library"] .nd-native');
+  const alpha='StoryLine/Reorder Fixture Alpha.md',beta='StoryLine/Reorder Fixture Beta.md';
+  const card=path=>library.locator('.nd-native-event[data-path="'+path+'"]');
+  const writing=value=>evaluate(value=>app.plugins.plugins['lore-margin'].native.setWriting(value),value);
+  const original=await fs.readFile(path.join(vault,beta),'utf8');
+  const search=library.getByRole('searchbox',{name:'Search notes in this work'});
+  const expectFirst=path=>page.waitForFunction(path=>document.querySelector('.nd-native-timeline > li')?.dataset.path===path,path);
+  await writing(false);
+  await search.fill('Reorder Fixture');
+  await library.getByText('Enable writing mode in Sidebar options to drag cards or use the reorder buttons.').waitFor();
+  const request={path:beta,anchor:alpha,side:'before'};
+  assert.equal(await evaluate(request=>app.plugins.plugins['lore-margin'].native.moveEvent(request,new AbortController().signal),request),false);
+  assert.equal(await fs.readFile(path.join(vault,beta),'utf8'),original);
+  await writing(true);
+  await focusHost();
+  const grip=card(beta).locator('.nd-event-grip');
+  await grip.waitFor();
+  await library.locator('.nd-native-timeline.is-packed').waitFor();
+  await expectFirst(alpha);
+  const drag=async cancel=>{
+   await grip.scrollIntoViewIfNeeded();
+   const source=await grip.boundingBox(),target=await card(alpha).boundingBox();
+   assert(source&&target);
+   await page.mouse.move(source.x+source.width/2,source.y+source.height/2);
+   await page.mouse.down();
+   try{
+    await page.mouse.move(target.x+target.width/2,target.y+target.height/4,{steps:8});
+    await card(alpha).locator('xpath=self::*[@data-drop-side="before"]').waitFor();
+    if(cancel)await page.keyboard.press('Escape');
+   }finally{await page.mouse.up();}
+  };
+  await drag(true);
+  assert.equal(await fs.readFile(path.join(vault,beta),'utf8'),original);
+  await expectFirst(alpha);
+  await drag(false);
+  await expectFirst(beta);
+  const saved=await fs.readFile(path.join(vault,beta),'utf8');
+  assert.match(saved,/nd-composition-order: \d+/);
+  assert.match(saved,/nd-label: .*Fixture subplot/);
+  assert.match(saved,/\n---\n\nFixture beta body\.\n$/);
+  assert.equal(await fs.readFile(path.join(vault,alpha),'utf8'),fixtures[alpha]);
+  await evaluate(async()=>{
+   app.workspace.getLeavesOfType('novel-desk-native-library')[0].detach();
+   await app.plugins.plugins['lore-margin'].openLibrary('timeline');
+  });
+  await search.fill('Reorder Fixture');
+  await expectFirst(beta);
+  await card(alpha).getByRole('button',{name:'Move “Reorder Fixture Alpha” up'}).press('Enter');
+  await expectFirst(alpha);
+  const dated=await fs.readFile(path.join(vault,alpha),'utf8');
+  assert.match(dated,/nd-year: 44\b/);
+  assert.match(dated,/\n---\n\nFixture alpha body\.\n$/);
+  }finally{await evaluate(([left,right])=>{if(!left)app.workspace.leftSplit.expand();if(!right)app.workspace.rightSplit.expand();},docks);}
+ });
+ await run('StoryLine multi-note sort rolls back on a native write failure and can be retried',async()=>{
+  const prefix='StoryLine/Order Rollback Fixture ';
+  const paths=['A','B','C'].map(letter=>prefix+letter+'.md');
+  const source=order=>'---\nnd-type: event\nnd-composition-order: '+order+'\nnd-year: 44\n---\n\nRollback fixture.\n';
+  await evaluate(async notes=>{for(const [path,body] of notes)await app.vault.create(path,body);},paths.map((path,i)=>[path,source(3000+i)]));
+  const order=paths=>page.evaluate(paths=>app.plugins.plugins['lore-margin'].native.events.filter(note=>paths.includes(note.path)).map(note=>note.path),paths);
+  await page.waitForFunction(paths=>app.plugins.plugins['lore-margin'].native.events.filter(note=>paths.includes(note.path)).length===paths.length,paths);
+  const request={path:paths[2],anchor:paths[1],side:'before'};
+  const failed=await evaluate(async request=>{
+   const manager=app.fileManager,original=manager.processFrontMatter;
+   let calls=0;
+   manager.processFrontMatter=function(...args){
+    if(++calls===2)return Promise.reject(new Error('Injected sort write failure'));
+    return original.apply(this,args);
+   };
+   try{
+    await app.plugins.plugins['lore-margin'].native.moveEvent(request,new AbortController().signal);
+    return {calls,error:null};
+   }catch(error){return {calls,error:error.message};}
+   finally{manager.processFrontMatter=original;}
+  },request);
+  assert.deepEqual(failed,{calls:3,error:'Injected sort write failure'});
+  assert.deepEqual(await order(paths),paths);
+  for(const [i,file] of paths.entries()){
+   const body=await fs.readFile(path.join(vault,file),'utf8');
+   assert.match(body,new RegExp('nd-composition-order: '+(3000+i)+'\\b'));
+   assert.match(body,/nd-year: 44\b/);
+   assert.match(body,/\n---\n\nRollback fixture\.\n$/);
+  }
+  assert.equal(await evaluate(request=>app.plugins.plugins['lore-margin'].native.moveEvent(request,new AbortController().signal),request),true);
+  assert.deepEqual(await order(paths),[paths[0],paths[2],paths[1]]);
+  const conflict=await evaluate(async request=>{
+   const manager=app.fileManager,original=manager.processFrontMatter;
+   manager.processFrontMatter=async function(file,write){
+    assertFixturePath(file.path);
+    await original.call(this,file,frontmatter=>{frontmatter['nd-composition-order']=3020;});
+    return original.call(this,file,write);
+   };
+   function assertFixturePath(path){if(path!==request.path)throw new Error('Unexpected external-change fixture path');}
+   try{
+    await app.plugins.plugins['lore-margin'].native.moveEvent(request,new AbortController().signal);
+    return null;
+   }catch(error){return error.message;}
+   finally{manager.processFrontMatter=original;}
+  },{...request,side:'after'});
+  assert.equal(conflict,'The event or its source changed. Refresh and try again.');
+  assert.match(await fs.readFile(path.join(vault,paths[2]),'utf8'),/nd-composition-order: 3020\b/);
+ });
+ await run('StoryLine cross-page drag works in a narrow layout and keeps the view on the moved card',async()=>{
+  const prefix='StoryLine/Page Drag Fixture ';
+  const paths=Array.from({length:61},(_,i)=>prefix+String(i+1).padStart(2,'0')+'.md');
+  await evaluate(async paths=>{
+   for(const [i,path] of paths.entries())await app.vault.create(path,'---\nnd-type: event\nnd-composition-order: '+(4000+i*10)+'\n---\n\nPage drag fixture.\n');
+  },paths);
+  await page.waitForFunction(paths=>app.plugins.plugins['lore-margin'].native.events.filter(note=>paths.includes(note.path)).length===paths.length,paths);
+  const library=page.locator('[data-type="novel-desk-native-library"] .nd-native');
+  const search=library.getByRole('searchbox',{name:'Search notes in this work'});
+  const card=path=>library.locator('.nd-native-event[data-path="'+path+'"]');
+  const narrow=await library.evaluate(node=>{const old=node.style.maxWidth;node.style.maxWidth='380px';return old;});
+  try{
+   await search.fill('Page Drag Fixture');
+   await library.getByRole('button',{name:'Next page',exact:true}).click();
+   await library.locator('.nd-native-timeline:not(.is-packed)').waitFor();
+   const dragToPage=async(edge,side)=>{
+    const {from,to}=await library.evaluate((view,{edge,path})=>{
+     const target=view.querySelector('.nd-event-page-drop[data-edge='+edge+']');
+     const grip=[...view.querySelectorAll('.nd-native-event')].find(card=>card.dataset.path===path)?.querySelector('.nd-event-grip');
+     target.scrollIntoView({block:'center',behavior:'instant'});
+     const point=element=>{const rect=element.getBoundingClientRect();return {x:rect.x+rect.width/2,y:rect.y+rect.height/2};};
+     const from=point(grip),to=point(target);
+     if(!grip.contains(document.elementFromPoint(from.x,from.y))||!target.contains(document.elementFromPoint(to.x,to.y)))throw new Error('Fixture drag endpoints are outside the exposed narrow view');
+     return {from,to};
+    },{edge,path:paths[60]});
+    await page.mouse.move(from.x,from.y);
+    await page.mouse.down();
+    try{
+     // A refresh between press and first movement must not unmount the capture owner.
+     await evaluate(()=>app.workspace.getLeavesOfType('novel-desk-native-library')[0].view.refresh());
+     await page.mouse.move(to.x,to.y,{steps:8});
+     await library.locator('[data-edge='+edge+'][data-drop-side='+side+']').waitFor();
+    }
+    finally{await page.mouse.up();}
+   };
+   await dragToPage('previous','before');
+   await library.getByText('61 notes · page 1 / 2',{exact:true}).waitFor();
+   assert.equal(await card(paths[60]).evaluate(node=>node.previousElementSibling?.dataset.path),paths[58]);
+   assert.equal(await library.locator('.nd-event-page-drop[data-edge=next]').getAttribute('data-event-drop'),paths[59]);
+   assert(await card(paths[60]).evaluate(node=>{const bounds=node.getBoundingClientRect(),view=node.closest('.nd-native').getBoundingClientRect();return bounds.top>=view.top-1&&bounds.bottom<=view.bottom+1;}));
+   await dragToPage('next','after');
+   await library.getByText('61 notes · page 2 / 2',{exact:true}).waitFor();
+   assert.equal(await library.locator('.nd-event-page-drop[data-edge=previous]').getAttribute('data-event-drop'),paths[59]);
+   await card(paths[60]).waitFor();
+  }finally{await library.evaluate((node,width)=>{node.style.maxWidth=width;},narrow);}
  });
  await run('Actual View in native graph opens fixture Unit as center without pinning',async()=>{
   await evaluate(id=>{const w=app.workspace,editor=w.getLeavesOfType('markdown').find(l=>l.id===id);w.setActiveLeaf(editor,{focus:true});},editorID);

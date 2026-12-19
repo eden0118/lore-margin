@@ -7,6 +7,7 @@ export class NativeIndex {
  private entries=new Map<string,NoteResult>();private listeners=new Set<()=>void>();private generation=0;private timer:ReturnType<typeof setTimeout>|undefined;
  private labels?:ReadonlyMap<string,string>;
  private snapshot?:{notes:NativeNote[];issues:{path:string;message:string}[]};
+ private held?:{generation:number;paths:ReadonlySet<string>};
  constructor(private port:NativeIndexPort,private onReset?:()=>void){}
  subscribe(listener:()=>void):()=>void {this.listeners.add(listener);return()=>{this.listeners.delete(listener);if(!this.listeners.size)this.release();};}
  private emit(dataChanged=true):void {if(dataChanged){this.snapshot=undefined;this.labels=undefined;}if(this.timer!==undefined)return;this.timer=setTimeout(()=>{this.timer=undefined;for(const fn of this.listeners)fn();},60);}
@@ -20,7 +21,22 @@ export class NativeIndex {
  }
  note(path:string):NativeNote|undefined{return this.entries.get(path)?.note;}
  label(path:string):string{return (this.labels??=buildNoteLabels(this.data.notes.map(note=>note.path))).get(path)??referenceLabel(path);}
- update(path:string):void {if(!this.listeners.size||!this.book||!this.accepts(path))return;this.entries.set(path,parseNativeNote(path,this.book,this.port.metadata(path),this.sources));this.emit();}
+ update(path:string):void {if(!this.listeners.size||!this.book||!this.accepts(path)||this.held?.generation===this.generation&&this.held.paths.has(path))return;this.entries.set(path,parseNativeNote(path,this.book,this.port.metadata(path),this.sources));this.emit();}
+ holdUpdates(paths:ReadonlySet<string>):(saved:ReadonlyMap<string,Record<string,unknown>>)=>void {
+  const held={generation:this.generation,paths};this.held=held;
+  return saved=>{
+   if(this.held!==held)return;
+   this.held=undefined;
+   if(held.generation!==this.generation||!this.listeners.size)return;
+   for(const path of paths){
+    if(!this.entries.has(path))continue;
+    const cached=this.port.metadata(path),committed=saved.get(path);
+    const fm=committed&&(!cached||cached['nd-composition-order']!==committed['nd-composition-order'])?committed:cached;
+    this.entries.set(path,parseNativeNote(path,this.book,fm,this.sources));
+   }
+   this.emit();
+  };
+ }
  remove(path:string,folder=false):void{let changed=this.entries.delete(path);if(folder)for(const at of this.entries.keys())if(inside(at,path)){this.entries.delete(at);changed=true;}if(changed)this.emit();}
  notify():void{this.emit(false);}
  /** Only invalid cached entries need their diagnostic messages rebuilt. No full vault rescan. */

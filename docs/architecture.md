@@ -18,5 +18,6 @@ LoreMargin 在 Obsidian 原生編輯器旁提供調閱與輔助工具。作者�
 - 索引只讀 Obsidian metadata，按配置的來源篩選並隨檔案事件更新。視圖按需讀取已選筆記的正文，僅載入目前顯示的角色肖像。
 - 筆記身分使用 Vault 相對路徑。同名筆記透過資料夾區分，改名與連結維護交由 Obsidian。無效欄位只提示，不自動改寫。
 - 正文在原生編輯器修改。插件只有在創作模式才建立筆記，遇到同名檔案不覆寫。參考模式不是對原生編輯器的鎖定。
+- 事件編排由 `event-order.ts` 計算排序欄位的變更，`native-vault.ts` 透過 Obsidian 原生 Properties 寫入，並在結束時一次更新受影響的索引。資料仍以各事件筆記為準，沒有獨立的排序副本。
 
 欄位契約見 [插件教學](../src/guides/zh-TW.md)。長期決策見 [原生 Markdown](decisions/0001-native-markdown.md) 與 [單 Vault 範圍](decisions/0002-one-vault-one-novel.md)。

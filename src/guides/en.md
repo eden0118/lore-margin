@@ -58,7 +58,9 @@ Relationships come from explicit links, not names, mentions in prose, or presume
 
 ## Event arrangement
 
-Open **More tools → Event arrangement** to see event cards. To edit the order, date, or color, choose **Native editing / Properties** on the card. Card placement does not indicate when events happened or in what order.
+Open **More tools → Event arrangement** to see event cards. Enable writing mode in **Sidebar options**, then drag a card by its handle. Drop it on the top half of another card to move it before that card, or on the bottom half to move it after. You can also use **Move up** and **Move down**. The plugin saves the order without manual property edits. Use the drop areas at the ends of the list to move between pages.
+
+Card order does not establish chronology. To edit dates, colors, or labels, choose **Native editing / Properties** on the card.
 
 | Field | Type and purpose |
 | --- | --- |
