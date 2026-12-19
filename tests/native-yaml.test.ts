@@ -63,6 +63,19 @@ test('shared metadata index identifies files by path and updates only affected f
 test('batched index cancels safely when switching works and releases metadata when last consumer closes',async()=>{
  const paths=Array.from({length:601},(_,i)=>book+'/'+i+'.md');const index=new NativeIndex({paths:selected=>selected===book?paths:['Novel/其他/one.md'],metadata:path=>({'nd-type':'event','nd-id':path})});const stop=index.subscribe(()=>{});const first=index.select(book);await index.select('Novel/其他');await first;assert.equal(index.book,'Novel/其他');assert.equal(index.data.notes.length,1);assert.equal(index.data.notes[0]?.path,'Novel/其他/one.md');stop();assert.equal(index.data.notes.length,0);assert.equal(index.loading,false);
 });
+test('event order write batch hides intermediate metadata and publishes persisted order before stale cache catches up',async()=>{
+ const a=book+'/a.md',b=book+'/b.md',fm=(order:number)=>({'nd-type':'event','nd-composition-order':order});
+ const metadata=new Map([[a,fm(10)],[b,fm(20)]]);
+ const index=new NativeIndex({paths:()=>[a,b],metadata:path=>metadata.get(path)??null}),stop=index.subscribe(()=>{});
+ try{
+  await index.select(book);
+  const publish=index.holdUpdates(new Set([a,b]));
+  metadata.set(a,fm(30));index.update(a);
+  assert.deepEqual(index.data.notes.map(note=>note.order),[10,20]);
+  publish(new Map([[a,fm(30)],[b,fm(5)]]));
+  assert.deepEqual(index.data.notes.map(note=>[note.path,note.order]),[[b,5],[a,30]]);
+ }finally{stop();}
+});
 test('shared source folder permits explicitly typed world notes without a false character conflict',()=>{
  const sources={chapter:'.',character:'Setting',world:'Setting'};
  assert.equal(parseNativeNote(book+'/Setting/世界.md',book,{'nd-type':'world-setting','nd-id':'world'},sources).note?.kind,'world-setting');

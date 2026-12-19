@@ -2,11 +2,31 @@
 
 ## Find and edit notes
 
-1. Under **Sidebar options → Source folders**, choose the folders for chapters, characters, worldbuilding, and events. A new installation uses the current Vault.
+1. Under **Sidebar options → Source folders**, choose the folders for chapters, characters, worldbuilding, events, and foreshadowing. A new installation uses the current Vault.
 2. Select a tab and search for a note. Choose **Open original note** to open it in Obsidian. Edit fields in Properties and write the body in Markdown.
 3. To create notes from LoreMargin, first enable writing mode under **Sidebar options**. This does not restrict Obsidian’s editor. You can also create notes yourself and use Obsidian’s Templates core plugin to insert a template from the download’s `templates/` folder. Put those files in the folder configured for Templates, separate from your story sources.
 
 The move button is in the sidebar header. **More tools** provides event arrangement and map links. Enable Obsidian’s Graph view core plugin to open a local graph. Map links open in Excalidraw.
+
+## Foreshadowing
+
+Create a separate `Foreshadowing` folder or choose one under **Source folders → Foreshadowing source**. Subfolders are included. Name each note after a plot thread, such as `The second bell.md`. No Properties are required. The bundled template uses the equivalent headings `已提及內容` and `預計發展`. You can also use the following English headings.
+
+```markdown
+## Mentions
+
+- [[Chapter 01]] The keeper says the tower bell rings once each evening.
+- [[Chapter 07]] The boatman hears a second bell after leaving the dock.
+
+## Planned developments
+
+- [ ] Reveal that the sound comes from the sunken city.
+- [ ] Have the boatman discover its entrance.
+```
+
+Find the note by filename under **Foreshadowing**. Select **Open original note** to add mentions or check tasks in Obsidian. Use full paths for chapters with the same name. Plain text chapter names are fine too.
+
+Only planned tasks count. A note with no tasks stays unplanned. Choose **Show all** to find resolved notes. Uncheck a task to reopen one. If a note needs review, check the order of the two unique level-two headings and use only `[ ]`, `[x]` or `[X]`.
 
 ## Settings from an older installation
 
@@ -58,7 +78,9 @@ Relationships come from explicit links, not names, mentions in prose, or presume
 
 ## Event arrangement
 
-Open **More tools → Event arrangement** to see event cards. To edit the order, date, or color, choose **Native editing / Properties** on the card. Card placement does not indicate when events happened or in what order.
+Open **More tools → Event arrangement** to see event cards. Enable writing mode in **Sidebar options**, then drag a card by its handle. Drop it on the top half of another card to move it before that card, or on the bottom half to move it after. You can also use **Move up** and **Move down**. The plugin saves the order without manual property edits. Use the drop areas at the ends of the list to move between pages.
+
+Card order does not establish chronology. To edit dates, colors, or labels, choose **Native editing / Properties** on the card.
 
 | Field | Type and purpose |
 | --- | --- |

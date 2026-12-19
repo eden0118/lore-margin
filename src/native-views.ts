@@ -1,8 +1,11 @@
+import {renderThreads,threadSelection} from './foreshadowing-view';
 import {characterLayout,categoryName,groupCharacterFields} from './character-layout';
 import {t, language, onLanguageChanged} from './i18n';
 import {Component, DropdownComponent, ColorComponent, Setting, ItemView, Menu, setIcon, MarkdownRenderer, Notice, type TAbstractFile, type ViewStateResult, type WorkspaceLeaf} from 'obsidian';
 import {button, element} from './workspace';
 import {NativeVault} from './native-vault';
+import {eventOrderDrag} from './event-order-drag';
+import type {EventMove} from './event-order';
 import {NativeNotePicker, type NoteChoice} from './native-picker';
 import {foldHeadings} from './native-folding';
 import {preparePreviewTables} from './native-preview';
@@ -13,7 +16,7 @@ import GUIDE_ZH from './guides/zh-TW.md';
 import GUIDE_EN from './guides/en.md';
 export const NATIVE_NAV='novel-desk-native-chapters',NATIVE_CONTEXT='novel-desk-native-context',NATIVE_LIBRARY='novel-desk-native-library';
 export type LibraryMode='timeline'|'maps'|'guide';
-export type ReferenceMode='characters'|'world'|'events'|'relations';
+export type ReferenceMode='characters'|'world'|'events'|'foreshadowing'|'relations';
 const LABELS:Record<LibraryMode,string>={get timeline(){return t("事件編排");},get maps(){return t("地圖關聯");},get guide(){return t("使用教學");}};
 const PAGE_SIZE=60;
 export interface NativeActions {launcher():void; library(mode:LibraryMode):Promise<void>; context(mode?:ReferenceMode):Promise<void>;moveContext?(from:WorkspaceLeaf):Promise<void>}
@@ -37,6 +40,53 @@ abstract class NativeView extends ItemView {
 }
 export class NativeLibraryView extends NativeView {
  mode:LibraryMode='timeline';private query='';private page=0;
+ private drag?:ReturnType<typeof eventOrderDrag>;private orderStatus='';private status?:HTMLElement;
+ private dragSources?:NativeVault['index']['sources'];
+ private orderSave?:AbortController;private announcement?:ReturnType<typeof setTimeout>;
+ private cards=new Map<string,{note:NativeNote;card:HTMLLIElement;language:string}>();
+ async onClose():Promise<void>{this.drag?.dispose();this.orderSave?.abort();clearTimeout(this.announcement);this.cards.clear();this.status=undefined;await super.onClose();}
+ protected repaint():void{
+  // Keep the capture owner mounted during an unrelated or delayed metadata notification.
+  if(this.drag?.tracking()&&this.mode==='timeline'&&this.service.writing&&this.service.index.ready&&this.dragSources===this.service.index.sources)return;
+  const active=this.contentEl.ownerDocument.activeElement,control=active?.closest<HTMLButtonElement>('[data-event-step]');
+  const path=control&&this.contentEl.contains(control)?control.closest<HTMLElement>('[data-path]')?.dataset.path:undefined;
+  const token=this.token;super.repaint();
+  if(path&&token!==this.token)this.focusEvent(path,control!.dataset.eventStep!);
+ }
+ private focusEvent(path:string,direction:string):void{
+  const card=this.cards.get(path)?.card;
+  const controls=Array.from(card?.querySelectorAll<HTMLButtonElement>('[data-event-step]:not(:disabled)')??[]);
+  const focus=controls.find(control=>control.dataset.eventStep===direction)??controls[0]??card?.querySelector<HTMLButtonElement>('.nd-native-event-title');
+  if(focus){card?.scrollIntoView({block:'nearest',inline:'nearest'});focus.focus({preventScroll:true});}
+ }
+ private get visibleEvents():NativeNote[]{
+  const query=this.query.toLocaleLowerCase();return this.service.events.filter(note=>!query||(note.title+' '+note.path).toLocaleLowerCase().includes(query));
+ }
+ private async saveMove(move:EventMove,direction?:string):Promise<void>{
+  if(this.service.orderingEvents||this.orderSave)return;
+  const query=this.query,book=this.service.book,sources=this.service.index.sources;
+  const controller=new AbortController();this.orderSave=controller;
+  try{
+   if(!await this.service.moveEvent(move,controller.signal))return;
+   if(this.mode!=='timeline'||book!==this.service.book||sources!==this.service.index.sources||!this.status?.isConnected)return;
+   const notes=this.visibleEvents,index=notes.findIndex(note=>note.path===move.path);
+   if(this.query===query&&index>=0)this.page=Math.floor(index/PAGE_SIZE);
+   this.redraw();
+   if(index>=0){
+    clearTimeout(this.announcement);this.orderStatus='';
+    if(this.status)this.status.textContent='';
+    const message=t('已將「{0}」移到第 {1} 位。',[notes[index]!.title,this.service.events.findIndex(note=>note.path===move.path)+1]);
+    this.announcement=setTimeout(()=>{this.orderStatus=message;if(this.status)this.status.textContent=message;},500);
+    if(direction)this.focusEvent(move.path,direction);
+    else this.cards.get(move.path)?.card.scrollIntoView({block:'nearest',inline:'nearest'});
+   }
+  }catch(error){new Notice(t('無法儲存事件順序。{0}',[error instanceof Error?error.message:String(error)]));}
+  finally{this.orderSave=undefined;}
+ }
+ private stepEvent(path:string,direction:-1|1):void{
+  const notes=this.visibleEvents,index=notes.findIndex(note=>note.path===path),anchor=notes[index+direction];
+  if(index>=0&&anchor)void this.saveMove({path,anchor:anchor.path,side:direction===-1?'before':'after'},String(direction));
+ }
  getViewType():string{return NATIVE_LIBRARY;}getDisplayText():string{return LABELS[this.mode];}getIcon():string{return this.mode==='timeline'?'git-branch':this.mode==='maps'?'map':'notebook';}
  getState():Record<string,unknown>{return {mode:this.mode};}
  async setState(value:unknown,result:ViewStateResult):Promise<void>{
@@ -45,6 +95,7 @@ export class NativeLibraryView extends NativeView {
  }
 
  protected draw():void{
+  this.drag?.dispose();this.drag=undefined;this.status=undefined;if(this.mode!=='timeline')this.cards.clear();
   const host=this.contentEl;host.classList.toggle('nd-native-guide',this.mode==='guide');const heading=element('div','nd-native-heading');if(this.mode!=='guide')heading.append(element('h1','',LABELS[this.mode]));heading.append(button(t('工作選單'),()=>this.actions.launcher()));host.append(heading);
   if(this.mode==='guide'){const body=element('article','markdown-rendered');host.append(body);const token=this.token;void MarkdownRenderer.render(this.app,language()==='en'?GUIDE_EN:GUIDE_ZH,body,'',this.component()).then(()=>{if(token!==this.token)return;for(const node of body.querySelectorAll<HTMLElement>('pre,table')){node.tabIndex=0;node.setAttribute('role','region');node.setAttribute('aria-label',node.tagName==='PRE'?t("YAML 範例，可選取複製及捲動"):t("欄位規則，可左右捲動"));}}).catch(error=>{if(token===this.token)body.append(element('p','nd-native-warning',String(error)));});return;}
   host.append(element('p','nd-native-muted',this.service.singleVault?t("目前 Vault 的小說資料"):this.service.book||t("請從小說章節側欄選擇作品。")));this.progress(host);
@@ -53,21 +104,74 @@ export class NativeLibraryView extends NativeView {
   const kind:NoteKind='event';
   if(this.mode!=='maps'){const create=button(t("新增事件"),()=>this.service.createDialog(kind));create.disabled=!this.service.writing;toolbar.append(create);}host.append(toolbar);
   if(this.mode==='maps'){this.renderMaps(host);return;}
-  const notes=this.service.index.data.notes.filter(n=>matchesKind(n,kind,this.service.book,this.service.sources)&&!n.archived&&(n.title+' '+n.path).toLocaleLowerCase().includes(this.query.toLocaleLowerCase()));
+  const notes=this.visibleEvents;
   const pages=Math.max(1,Math.ceil(notes.length/PAGE_SIZE));this.page=Math.min(this.page,pages-1);host.append(element('p','nd-native-muted',t("{0} 筆 · {1} / {2} 頁", [notes.length, (this.page+1), pages])));
   const visible=notes.slice(this.page*PAGE_SIZE,(this.page+1)*PAGE_SIZE);
-  if(this.mode==='timeline'){host.append(element('p','nd-native-muted',t("依構想順序排列，日期可後補。左右錯落不代表同時；排序及標示色請在事件原生 Properties 修改。")));const list=element('ol','nd-native-timeline');list.setAttribute('aria-label',t("事件構想順序"));for(const note of visible)list.append(this.eventCard(note));host.append(list);this.pack(list);}
+  const canOrder=this.service.writing&&this.service.index.ready&&!this.service.orderingEvents;
+  host.append(element('p','nd-native-muted',t(this.service.orderingEvents?'正在儲存事件順序…':!this.service.index.ready?'筆記載入完成後即可排序。':this.service.writing?'拖曳把手或用上移／下移調整編排順序，不會修改日期。':'到側欄選項啟用創作模式，即可拖曳或用按鈕排序。')));
+  if(this.service.orderingEvents&&this.orderSave)host.append(button(t('停止儲存順序'),()=>this.orderSave?.abort()));
+  const region=element('div','nd-event-order'),list=element('ol','nd-native-timeline');list.setAttribute('aria-label',t("事件構想順序"));
+  this.status=element('p','nd-event-order-status',this.orderStatus);this.status.setAttribute('role','status');host.append(this.status,region);
+  const offset=this.page*PAGE_SIZE,previous=notes[offset-1],next=notes[offset+PAGE_SIZE],lastCards=this.cards;
+  this.cards=new Map();
+  if(canOrder&&previous)region.append(this.pageDrop(previous,'previous'));
+  region.append(list);
+  for(const [i,note] of visible.entries()){
+   const existing=lastCards.get(note.path);
+   // Keep rendered cards across order-only updates so note controls are not recreated.
+   const card=existing&&existing.language===language()&&this.sameEventCard(existing.note,note)?existing.card:this.eventCard(note);
+   this.cards.set(note.path,{note,card,language:language()});
+   this.eventReferences(card.querySelector<HTMLElement>('.nd-event-references')!,note);
+   const actions=card.querySelector<HTMLElement>('.nd-event-sort-actions')!;
+   actions.hidden=!this.service.writing;
+   const grip=actions.querySelector<HTMLElement>('.nd-event-grip')!;
+   grip.hidden=!canOrder||notes.length<2;
+   card.dataset.eventDrop=note.path;
+   for(const control of actions.querySelectorAll<HTMLButtonElement>('[data-event-step]'))control.disabled=!canOrder||!notes[offset+i+Number(control.dataset.eventStep)];
+   list.append(card);
+  }
+  if(canOrder&&next)region.append(this.pageDrop(next,'next'));
+  if(canOrder&&notes.length>1){
+   this.dragSources=this.service.index.sources;
+   this.drag=eventOrderDrag(region,host,move=>{void this.saveMove(move);},()=>this.repaint());
+  }
+  this.pack(list);
 
   if(!notes.length)host.append(element('p','nd-native-muted',t("沒有符合的筆記。請檢查來源資料夾與 YAML；可開使用規則查看完整範例。")));
   if(pages>1){const nav=element('nav','nd-native-actions');nav.setAttribute('aria-label',t("筆記分頁"));const previous=button(t("上一頁"),()=>{this.page--;this.redraw();}),next=button(t("下一頁"),()=>{this.page++;this.redraw();});previous.disabled=this.page===0;next.disabled=this.page>=pages-1;nav.append(previous,next);host.append(nav);}
   this.diagnostics(host);
  }
+ private sameEventCard(a:NativeNote,b:NativeNote):boolean{
+  return a===b||a.title===b.title&&a.color===b.color&&a.label===b.label&&eventTime(a)===eventTime(b);
+ }
+ private pageDrop(note:NativeNote,edge:'previous'|'next'):HTMLElement{
+  const target=element('div','nd-event-page-drop',t(edge==='previous'?'放到上一頁最後一張之前':'放到下一頁第一張之後'));
+  target.dataset.eventDrop=note.path;target.dataset.edge=edge;return target;
+ }
  private eventCard(note:NativeNote):HTMLLIElement{
   const card=element('li','nd-native-event');card.dataset.path=note.path;if(note.color)card.style.setProperty('--nd-event-color',note.color);card.append(element('p','nd-native-event-time',eventTime(note)),noteButton(note.title,newTab=>this.service.open(note.path,newTab),'nd-native-event-title'));
   if(note.color||note.label)card.append(element('p','nd-native-muted',note.label||note.color));
-  if(note.chapter){const chapter=this.service.reference(note.chapter,note.path,'chapter');card.append(chapter.file?noteButton(t("章節 · {0}", [chapter.file.basename]),newTab=>this.service.open(chapter.file!.path,newTab,chapter.subpath),'nd-native-chapter-badge'):element('p','nd-native-warning',chapter.error));}
-  const relations=Object.entries(RELATIONS).flatMap(([key,label])=>(note.links[key]??[]).map(value=>({label,value})));for(const {label,value}of relations.slice(0,12)){const ref=this.service.reference(value,note.path,'event');card.append(element('p',ref.file?'nd-native-relation':'nd-native-warning',label+' · '+(ref.file?.basename??ref.label)+(ref.error?'：'+ref.error:'')));}if(relations.length>12)card.append(element('p','nd-native-muted',t("另有 {0} 項關係，請開原始筆記查看完整清單。", [(relations.length-12)])));
-  const actions=element('div','nd-native-actions');actions.append(noteButton(t("原生編輯／Properties"),newTab=>this.service.open(note.path,newTab)),button(t("側欄對照"),()=>run(async()=>{await this.actions.context();for(const leaf of this.app.workspace.getLeavesOfType(NATIVE_CONTEXT))if(leaf.view instanceof NativeContextView)leaf.view.inspectEvent(note.path);})));card.append(actions);return card;
+  card.append(element('div','nd-event-references'));
+  const actions=element('div','nd-native-actions');actions.append(noteButton(t("原生編輯／Properties"),newTab=>this.service.open(note.path,newTab)),button(t("側欄對照"),()=>run(async()=>{await this.actions.context();for(const leaf of this.app.workspace.getLeavesOfType(NATIVE_CONTEXT))if(leaf.view instanceof NativeContextView)leaf.view.inspectEvent(note.path);})));
+  const sorting=element('div','nd-native-actions nd-event-sort-actions'),grip=element('span','nd-event-grip');
+  setIcon(grip,'grip-vertical');grip.title=t('拖曳排序');grip.setAttribute('aria-hidden','true');
+  sorting.append(grip);
+  for(const direction of [-1,1] as const){
+   const label=direction===-1?'上移':'下移',step=button(t(label),()=>this.stepEvent(note.path,direction));
+   step.dataset.eventStep=String(direction);step.setAttribute('aria-label',t(direction===-1?'上移「{0}」':'下移「{0}」',[note.title]));sorting.append(step);
+  }
+  card.append(actions,sorting);return card;
+ }
+ private eventReferences(container:HTMLElement,note:NativeNote):void{
+  container.replaceChildren();
+  if(note.chapter){const chapter=this.service.reference(note.chapter,note.path,'chapter');container.append(chapter.file?noteButton(t("章節 · {0}", [chapter.file.basename]),newTab=>this.service.open(chapter.file!.path,newTab,chapter.subpath),'nd-native-chapter-badge'):element('p','nd-native-warning',chapter.error));}
+  let count=0;
+  for(const [key,label] of Object.entries(RELATIONS)){
+   const links=note.links[key]??[];
+   for(const value of links.slice(0,Math.max(0,12-count))){const ref=this.service.reference(value,note.path,'event');container.append(element('p',ref.file?'nd-native-relation':'nd-native-warning',label+' · '+(ref.file?.basename??ref.label)+(ref.error?'：'+ref.error:'')));}
+   count+=links.length;
+  }
+  if(count>12)container.append(element('p','nd-native-muted',t("另有 {0} 項關係，請開原始筆記查看完整清單。", [count-12])));
  }
  private pack(list:HTMLOListElement):void{
   const layout=()=>{if(!this.containerEl.isShown())return;const cards=Array.from(list.children) as HTMLElement[],wide=list.clientWidth>=620;list.classList.toggle('is-packed',wide);if(!wide){list.style.removeProperty('block-size');for(const c of cards){c.style.removeProperty('inset-block-start');c.style.removeProperty('inset-inline-start');}return;}
@@ -85,6 +189,17 @@ export class NativeLibraryView extends NativeView {
 export class NativeContextView extends NativeView {
  private notePicker?:NativeNotePicker;private worldCategory='';private graphMode:'family'|'note'='family';private toolMenu?:Menu;private focusFrame?:number;private graphTimer?:number;private graphSource?:object;private graphWasConnected=false;
  private releaseContext?:()=>void;
+ private releaseThreads?:()=>void;
+ private threadState=threadSelection();
+ protected repaint():void{
+  const search=this.contentEl.querySelector<HTMLInputElement>('.nd-thread-search');
+  const focus=search&&search===search.ownerDocument.activeElement;
+  super.repaint();
+  if(focus&&!search.isConnected){
+   const next=this.contentEl.querySelector<HTMLInputElement>('.nd-thread-search');
+   next?.focus({preventScroll:true});next?.setSelectionRange(search.selectionStart,search.selectionEnd);
+  }
+ }
  private portrait?:{host:HTMLElement;note:NativeNote;link?:string;file?:string};private portraitFrame?:number;
  async onOpen():Promise<void>{
   this.releaseContext=this.service.attachContext();
@@ -98,13 +213,14 @@ export class NativeContextView extends NativeView {
   this.registerEvent(this.app.vault.on('rename',(file,oldPath)=>this.portraitChanged(file,oldPath)));
  }
  async onClose():Promise<void>{
+  this.releaseThreads?.();this.releaseThreads=undefined;
   this.notePicker?.close();if(this.graphTimer!==undefined)window.clearTimeout(this.graphTimer);this.releaseContext?.();this.releaseContext=undefined;this.portrait=undefined;
   if(this.portraitFrame!==undefined)window.cancelAnimationFrame(this.portraitFrame);
   this.toolMenu?.hide();if(this.focusFrame!==undefined)window.cancelAnimationFrame(this.focusFrame);await super.onClose();
  }
  private mode:ReferenceMode='characters';private selected='';private subpath='';private chapter='';private event='';private book='';private family='';private center='';private familyColor='#42a5a0';private bookRevision=-1;
  getViewType():string{return NATIVE_CONTEXT;}getDisplayText():string{return t("故事調閱");}getIcon():string{return LORE_MARGIN_ICON;}
- captureContext(){return {book:this.book,bookRevision:this.bookRevision,mode:this.mode,selected:this.selected,subpath:this.subpath,chapter:this.chapter,event:this.event,worldCategory:this.worldCategory,graphMode:this.graphMode,family:this.family,center:this.center,familyColor:this.familyColor,foldedPath:this.foldedPath,foldedHeadings:new Set(this.foldedHeadings)};}
+ captureContext(){return {threadState:{...this.threadState},book:this.book,bookRevision:this.bookRevision,mode:this.mode,selected:this.selected,subpath:this.subpath,chapter:this.chapter,event:this.event,worldCategory:this.worldCategory,graphMode:this.graphMode,family:this.family,center:this.center,familyColor:this.familyColor,foldedPath:this.foldedPath,foldedHeadings:new Set(this.foldedHeadings)};}
  restoreContext(state:ReturnType<NativeContextView['captureContext']>):void{
   if(state.book===this.service.book&&state.bookRevision===this.service.index.bookRevision){Object.assign(this,state);this.redraw();}
  }
@@ -114,7 +230,8 @@ export class NativeContextView extends NativeView {
  protected fileOpened(path:string|undefined):void{const note=this.service.index.data.notes.find(n=>n.path===path);if(note?.kind==='chapter'){this.chapter=path!;this.event='';this.selected='';this.subpath='';}else if(this.mode!=='relations'&&note&&(note.kind==='character'||note.kind==='world-setting')){this.mode=note.kind==='character'?'characters':'world';this.selected=note.path;this.subpath='';}}
  protected draw():void{
   this.portrait=undefined;
-  if(this.book!==this.service.book||this.bookRevision!==this.service.index.bookRevision){if(this.book&&this.book!==this.service.book){if(this.graphTimer!==undefined)window.clearTimeout(this.graphTimer);this.service.disconnectGraph();}this.book=this.service.book;this.bookRevision=this.service.index.bookRevision;this.chapter='';this.event='';this.selected='';this.subpath='';this.family='';this.center='';}
+  if(this.mode!=='foreshadowing'||!this.service.book){this.releaseThreads?.();this.releaseThreads=undefined;}
+  if(this.book!==this.service.book||this.bookRevision!==this.service.index.bookRevision){if(this.book&&this.book!==this.service.book){if(this.graphTimer!==undefined)window.clearTimeout(this.graphTimer);this.service.disconnectGraph();}this.threadState=threadSelection();this.book=this.service.book;this.bookRevision=this.service.index.bookRevision;this.chapter='';this.event='';this.selected='';this.subpath='';this.family='';this.center='';}
   if(this.service.graphConnected&&(this.center||this.family)&&this.graphSource!==this.service.index.data){this.graphSource=this.service.index.data;this.scheduleGraphUpdate();}
   const host=this.contentEl,active=this.app.workspace.getActiveFile()?.path;const chapter=this.service.index.data.notes.find(n=>n.path===active&&n.kind==='chapter');
   if(chapter&&chapter.path!==this.chapter){this.chapter=chapter.path;this.selected='';this.subpath='';this.event='';}
@@ -141,13 +258,20 @@ export class NativeContextView extends NativeView {
   heading.append(more);host.append(heading);
   if(!this.service.singleVault)nativeDropdown(host,t('目前作品'),[{value:'',text:t('選擇作品')},...this.service.books().map(book=>({value:book,text:book.split('/').at(-1)!}))],this.service.book,value=>{if(value)run(()=>this.service.select(value));});
   const workOptions=element('details');workOptions.append(element('summary','',t(this.service.singleVault?'側欄選項':'作品選項')));
-  new Setting(workOptions).setName(t('創作模式')).setDesc(t('允許插件新增筆記；既有筆記仍使用原生編輯器。')).addToggle(toggle=>{toggle.setValue(this.service.writing).setDisabled(!this.service.book);toggle.toggleEl.setAttribute('aria-label',t('啟用此作品創作模式'));toggle.onChange(value=>run(async()=>{try{await this.service.setWriting(value);}finally{this.redraw();}}));});
+  new Setting(workOptions).setName(t('創作模式')).setDesc(t('允許插件新增筆記及調整事件編排，正文仍使用原生編輯器。')).addToggle(toggle=>{toggle.setValue(this.service.writing).setDisabled(!this.service.book);toggle.toggleEl.setAttribute('aria-label',t('啟用此作品創作模式'));toggle.onChange(value=>run(async()=>{try{await this.service.setWriting(value);}finally{this.redraw();}}));});
   const config=element('div','nd-native-actions');config.append(button(t('來源資料夾'),()=>this.service.configure()),button(t('重新整理'),()=>run(()=>this.service.book?this.service.index.select(this.service.book,this.service.sources):this.service.ensure())));
   const createChapter=button(t('新增章節'),()=>this.service.createDialog('chapter'));createChapter.disabled=!this.service.writing;config.append(createChapter);workOptions.append(config);host.append(workOptions);
   host.append(element('p','nd-native-muted',context?t("目前章節／事件：{0}", [context.title]):t("隨時調閱角色與世界觀；內容仍是原生筆記。")));
-  const tools=element('div','nd-native-context-tools');tools.setAttribute('role','group');tools.setAttribute('aria-label',t("故事調閱工具"));const modes=[['characters',t("角色")],['world',t("世界觀")],['events',t("事件")],['relations',t("關係")]] as const;
+  const tools=element('div','nd-native-context-tools');tools.setAttribute('role','group');tools.setAttribute('aria-label',t("故事調閱工具"));const modes=[['characters',t("角色")],['world',t("世界觀")],['events',t("事件")],['foreshadowing',t("伏筆")],['relations',t("關係")]] as const;
   for(const [value,label]of modes){const b=button(label,()=>{this.mode=value;this.selected='';this.subpath='';this.redraw();});b.setAttribute('aria-pressed',String(this.mode===value));b.dataset.tool=value;tools.append(b);}host.append(tools);
-  this.progress(host);if(!this.service.book)return;if(this.mode==='relations'){this.renderGraph(host);return;}
+  this.progress(host);if(!this.service.book)return;
+  if(this.mode==='foreshadowing'){
+   this.releaseThreads??=this.service.index.threads.acquire();
+   const token=this.token;
+   renderThreads(host,this.service,this.threadState,()=>this.redraw(),()=>token===this.token);
+   return;
+  }
+  if(this.mode==='relations'){this.renderGraph(host);return;}
   if(this.mode==='characters')host.append(button(t('屬性與分類'),()=>this.service.configureCharacterLayout(),'nd-native-configure-properties'));
   const kind=this.mode==='characters'?'character':this.mode==='world'?'world-setting':'event';const all=this.service.index.data.notes.filter(n=>matchesKind(n,kind,this.service.book,this.service.sources)&&!n.archived);const referenceContext=context&&kind!=='event'?contextReferences(context,kind):{values:[],legacy:false},refs=referenceContext.values;
   const options:{path:string;subpath:string;label:string}[]=[];for(const value of refs){const ref=this.service.reference(value,context!.path,kind);if(ref.file)options.push({path:ref.file.path,subpath:ref.subpath,label:t(referenceContext.legacy?'舊世界觀 · {0}{1}':this.mode==='world'&&context?.kind==='chapter'?'本章家族 · {0}{1}':'本段 · {0}{1}',[ref.label,''])});else host.append(element('p','nd-native-warning',ref.label+'：'+ref.error));}
